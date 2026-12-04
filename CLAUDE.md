@@ -8,16 +8,20 @@ Menu bar app for macOS 27: the Mac hosts an HTTPS server with a web UI, so other
 
 ## Status
 
-Spike phase (CONCEPT.md, "Notes for building with Claude Code", step 1): [spike/](spike/) is a throwaway Swift package with a minimal HTTPS server and a test page; results in [spike/SPIKE.md](spike/SPIKE.md). The app scaffold (XcodeGen, `SharepartyCore`, `SharepartyServer`) comes after the spike results from the HP laptop.
+Scaffold in place. The spike ([spike/](spike/), [spike/SPIKE.md](spike/SPIKE.md)) proved the risks; the real app is now a Swift package plus an XcodeGen app target that build and test. Feature work follows the v0.1 roadmap in CONCEPT.md (login, upload/download, SSE, withdraw, release pipeline). The release pipeline (`scripts/`, `packaging/`, `.github/workflows/`) is not set up yet — model it on `../sshvault`.
 
-## Layout (planned, see CONCEPT.md "Architecture & tech stack")
+Scaffold TODOs already in the code: the local CA is generated fresh each launch instead of living in the Keychain (browser warning cert changes between launches); the server certificate is not reissued on IP changes; there is no login yet; drag-and-drop onto the status item and the inbox are v0.2.
 
-- `project.yml` – XcodeGen project: app target (AppKit status item + SwiftUI popover, `LSUIElement`, no sandbox) and later the sandboxed Share Extension. The `.xcodeproj` is generated and not in git.
-- `Packages/SharepartyCore` – models, GRDB store (actor), services, certificates (swift-certificates, swift-crypto). No AppKit.
-- `Packages/SharepartyServer` – Hummingbird 2 routes on top of the core services.
-- `App/` – AppKit/SwiftUI only; calls the core services directly, never over HTTP.
-- `Web/` – the web UI: HTML, CSS, vanilla JS, no build step, served from the app bundle.
-- `scripts/`, `packaging/homebrew/`, `.github/workflows/release.yml` – release pipeline as in sshvault (`../sshvault`): tag `v*` → build, Developer ID signing, notarization, GitHub release, cask in `raddatzk/homebrew-tap`.
+## Layout
+
+- `project.yml` – XcodeGen project: the `shareparty` app target (AppKit status item + SwiftUI popover, `LSUIElement`, no sandbox). Run `make generate` after editing it; `shareparty.xcodeproj` and `App/Info.plist` are generated and not in git. The sandboxed Share Extension target comes in v0.2.
+- `Packages/Shareparty/` – one local Swift package with two library products:
+  - `SharepartyCore` – models, GRDB store (`Store` actor), certificates (`LocalCA`), host/interface helpers. No AppKit, no Hummingbird.
+  - `SharepartyServer` – Hummingbird 2 server (`SharepartyServer`), request context, security-headers middleware and routes, on top of the core services.
+  - Tests (`swift test`) cover both without the app target.
+- `App/Sources/` – AppKit/SwiftUI app: `main.swift` (accessory app), `AppDelegate`, `StatusItemController` (NSStatusItem + NSPopover), `PopoverView` (SwiftUI), `ServerController` (`@Observable`, owns the in-process server and store). Calls the core services directly, never over HTTP.
+- `App/Resources/Web/` – the web UI (HTML, CSS, vanilla JS, no build step), copied into the bundle as a `Web/` folder and served from there.
+- `Makefile` – `make test` (package), `make build` (xcodegen + xcodebuild, signing off), `make run` (launch the app).
 
 ## Conventions
 
@@ -32,8 +36,22 @@ Spike phase (CONCEPT.md, "Notes for building with Claude Code", step 1): [spike/
 ## Commands
 
 ```bash
-cd spike && swift build && swift run SpikeServer   # spike: https://<host>.local:8443
+make test                     # Core + Server tests (swift test, no app target)
 ```
 
+```bash
+make build                    # xcodegen generate + xcodebuild (code signing off)
+```
+
+```bash
+make run                      # build and launch the menu bar app
+```
+
+```bash
+cd spike && swift run SpikeServer    # the throwaway spike: https://<host>.local:8443
+```
+
+- The app's server binds `0.0.0.0:8443`. If a spike instance is still running there, the app's server cannot bind and `ServerController` reports `.failed` — stop the other process first.
+- min macOS is 26.0 (Liquid Glass / Tahoe), one below the concept's "macOS 27", so the app also runs on Tahoe; revisit if a 27-only API is needed.
 - Shell pitfalls: `cp` may be aliased to `cp -i` (in scripts use `/bin/cp -f`); `rm` on variables only with `"${VAR:?}"`.
 - The spike's CA is not trusted by the Claude browser pane; check the page there with `swift run SpikeServer --plain` (HTTP on 127.0.0.1 only).

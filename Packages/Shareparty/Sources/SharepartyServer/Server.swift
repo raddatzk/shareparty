@@ -1,0 +1,122 @@
+import Foundation
+import HTTPTypes
+import Hummingbird
+import HummingbirdCore
+import HummingbirdTLS
+import NIOCore
+import NIOSSL
+import SharepartyCore
+
+/// Request context that also knows the client's address. Mirrors `BasicRequestContext` plus the
+/// remote address, so the activity log can record where a request came from (lost behind a proxy,
+/// see CONCEPT.md "Reachability and the internet path").
+public struct ServerContext: RequestContext, RemoteAddressRequestContext {
+    public var coreContext: CoreRequestContextStorage
+    public let remoteAddress: SocketAddress?
+
+    public init(source: ApplicationRequestContextSource) {
+        self.coreContext = .init(source: source)
+        self.remoteAddress = source.channel.remoteAddress
+    }
+
+    public var clientIP: String { remoteAddress?.ipAddress ?? "?" }
+}
+
+/// A static web asset (page, script, style) served from the app bundle.
+public struct WebAsset: Sendable {
+    public let data: [UInt8]
+    public let contentType: String
+    public init(data: [UInt8], contentType: String) {
+        self.data = data
+        self.contentType = contentType
+    }
+}
+
+/// Serves the single-page web UI. The app backs this with the bundle's `Web/` folder; tests back it
+/// with an in-memory map.
+public protocol WebProvider: Sendable {
+    func asset(_ path: String) -> WebAsset?
+}
+
+public struct InMemoryWebProvider: WebProvider {
+    private let assets: [String: WebAsset]
+    public init(_ assets: [String: WebAsset]) { self.assets = assets }
+    public func asset(_ path: String) -> WebAsset? { assets[path] }
+}
+
+public struct ServerConfiguration: Sendable {
+    public var bindAddress: String
+    public var port: Int
+    public var tls: ServerIdentity?
+
+    public init(bindAddress: String = "0.0.0.0", port: Int = 8443, tls: ServerIdentity? = nil) {
+        self.bindAddress = bindAddress
+        self.port = port
+        self.tls = tls
+    }
+}
+
+/// Strict CSP without inline script, nosniff (CONCEPT.md "Hardening").
+public struct SecurityHeadersMiddleware<Context: RequestContext>: RouterMiddleware {
+    public init() {}
+    public func handle(_ request: Request, context: Context,
+                       next: (Request, Context) async throws -> Response) async throws -> Response {
+        var response = try await next(request, context)
+        response.headers[.contentSecurityPolicy] =
+            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        response.headers[.xContentTypeOptions] = "nosniff"
+        response.headers[.referrerPolicy] = "no-referrer"
+        if response.headers[.cacheControl] == nil { response.headers[.cacheControl] = "no-store" }
+        return response
+    }
+}
+
+extension HTTPField.Name {
+    static let xContentTypeOptions = Self("X-Content-Type-Options")!
+    static let referrerPolicy = Self("Referrer-Policy")!
+}
+
+/// Builds and runs the shareparty HTTP server. The app owns one of these and starts/stops it; the
+/// same routes are driven directly by the app and the share extension through the service layer.
+public struct SharepartyServer: Sendable {
+    let store: Store
+    let web: WebProvider
+    let configuration: ServerConfiguration
+
+    public init(store: Store, web: WebProvider, configuration: ServerConfiguration) {
+        self.store = store
+        self.web = web
+        self.configuration = configuration
+    }
+
+    public func router() -> Router<ServerContext> {
+        let router = Router(context: ServerContext.self)
+        router.add(middleware: SecurityHeadersMiddleware())
+        Routes(store: store, web: web).register(on: router)
+        return router
+    }
+
+    func buildApplication() throws -> some ApplicationProtocol {
+        let serverBuilder: HTTPServerBuilder
+        if let tls = configuration.tls {
+            let config = TLSConfiguration.makeServerConfiguration(
+                certificateChain: try NIOSSLCertificate
+                    .fromPEMBytes(Array(tls.certificatePEM.utf8)).map { .certificate($0) },
+                privateKey: .privateKey(try NIOSSLPrivateKey(bytes: Array(tls.privateKeyPEM.utf8), format: .pem))
+            )
+            serverBuilder = try .tls(tlsConfiguration: config)
+        } else {
+            serverBuilder = .http1()
+        }
+        return Application(
+            router: router(),
+            server: serverBuilder,
+            configuration: .init(address: .hostname(configuration.bindAddress, port: configuration.port))
+        )
+    }
+
+    /// Runs until the surrounding task is cancelled; Hummingbird shuts down gracefully on cancel.
+    public func run() async throws {
+        try await buildApplication().runService()
+    }
+}

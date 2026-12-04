@@ -1,0 +1,60 @@
+# XcodeGen project for shareparty (CONCEPT.md "Architecture"). The .xcodeproj is generated and not
+# in git; run `make generate` (or `xcodegen generate`) after changing this file. The app target links
+# the local Swift package in Packages/Shareparty; the sandboxed Share Extension target comes in v0.2.
+name: shareparty
+
+options:
+  bundleIdPrefix: me.raddatz
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+  minimumXcodeGenVersion: "2.44.0"
+
+packages:
+  Shareparty:
+    path: Packages/Shareparty
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    DEVELOPMENT_TEAM: MDQY93XVHF
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_HARDENED_RUNTIME: YES
+    # No App Sandbox: shareparty runs unsandboxed (CONCEPT.md "Non-goals"); only the Share
+    # Extension (v0.2) will be sandboxed.
+    ENABLE_APP_SANDBOX: NO
+    MARKETING_VERSION: "0.0.1"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  shareparty:
+    type: application
+    platform: macOS
+    sources:
+      - path: App/Sources
+      - path: App/Resources/Web
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: Shareparty
+        product: SharepartyCore
+      - package: Shareparty
+        product: SharepartyServer
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: me.raddatz.shareparty
+        PRODUCT_NAME: shareparty
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleName: shareparty
+        CFBundleDisplayName: shareparty
+        CFBundleExecutable: shareparty
+        CFBundlePackageType: APPL
+        CFBundleShortVersionString: "0.0.1"
+        CFBundleVersion: "1"
+        LSMinimumSystemVersion: "26.0"
+        # Menu bar only, no Dock icon (CONCEPT.md "UX").
+        LSUIElement: true
+        CFBundleDevelopmentRegion: en
+        NSHumanReadableCopyright: "MIT License"
