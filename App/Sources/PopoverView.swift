@@ -138,6 +138,7 @@ struct PopoverView: View {
                         InboxRow(item: item, server: server)
                     }
                 }
+                .padding(.trailing, 12) // keep the row buttons clear of the overlay scrollbar
             }
             .frame(maxHeight: 220)
         }
