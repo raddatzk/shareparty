@@ -207,9 +207,11 @@ struct InboxRow: View {
                     Text(byteCount(size)).font(.caption2).foregroundStyle(.secondary)
                 }
             }
-            // Drag the file out to Finder or another app.
+            // Drag the file out to Finder or another app. Offered as a plain file URL (like a drag from
+            // Finder), not via `NSItemProvider(contentsOf:)`: that one becomes a file promise, which
+            // apps on the Java runtime (IntelliJ) and many others can't accept as a drop.
             .if(item.fileURL != nil) { view in
-                view.onDrag { NSItemProvider(contentsOf: item.fileURL!) ?? NSItemProvider() }
+                view.onDrag { NSItemProvider(object: item.fileURL! as NSURL) }
             }
         }
     }

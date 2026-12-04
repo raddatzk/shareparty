@@ -4,7 +4,7 @@ import NIOCore
 import SharepartyCore
 
 // The HTTP API from CONCEPT.md "Endpoints". Public: the static page, /healthz, /api/me, /api/login,
-// /api/logout. Everything else requires a valid session. Upload, download, copy events, withdraw and
+// /api/logout. Everything else requires a valid session. Upload, download, copy events, delete and
 // SSE follow in the rest of v0.1.
 struct Routes: Sendable {
     let store: Store
@@ -202,20 +202,16 @@ struct Routes: Sendable {
                             body: Self.fileBody(path: path, offset: 0, count: size))
         }
 
-        // Withdraw a share (CONCEPT.md "Activity log … withdraw"): marks it revoked and logs the event.
-        // For an upload, the stored file is deleted too and a `purged` event is logged.
-        protected.post("/api/shares/:id/withdraw") { _, context -> APILogEntry in
+        // Delete a share (CONCEPT.md "Activity log … Delete"): removes it and its events from the log
+        // entirely, and for an upload the stored file too. A file reference only drops the share; the
+        // original file on the Mac is never touched.
+        protected.delete("/api/shares/:id") { _, context -> Response in
             let id = try Self.shareID(context)
-            guard let share = try await store.revoke(id, by: context.authDeviceId) else {
-                throw HTTPError(.notFound)
-            }
-            if share.kind == .upload,
-               let path = share.storedPath, FileManager.default.fileExists(atPath: path) {
+            guard let share = try await store.delete(id) else { throw HTTPError(.notFound) }
+            if share.kind == .upload, let path = share.storedPath {
                 Uploads.removeStoredFile(at: path)
-                _ = try? await store.record(Event(shareId: id, action: .purged, deviceId: context.authDeviceId))
             }
-            guard let entry = try await store.logEntry(id) else { throw HTTPError(.notFound) }
-            return APILogEntry(entry)
+            return Response(status: .noContent)
         }
 
         // Records that a device copied a text share (a "pickup" in the activity log).

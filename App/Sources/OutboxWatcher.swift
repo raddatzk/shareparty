@@ -4,7 +4,7 @@ import SharepartyServer
 import UniformTypeIdentifiers
 
 /// Watches the App Group outbox where the sandboxed Share Extension drops shared files and imports
-/// each into the inbox as an `.upload` share, so it downloads and withdraws exactly like a file
+/// each into the inbox as an `.upload` share, so it downloads and deletes exactly like a file
 /// uploaded from a browser (CONCEPT.md "Share Extension … hand-off to the app via App Group").
 ///
 /// The extension writes each item into its own folder with a final atomic rename, so a folder in the

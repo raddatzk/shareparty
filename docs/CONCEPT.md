@@ -43,9 +43,7 @@ The log is the central view and looks the same in the browser and the popover. E
 - **Downloader:** every download or copy as its own entry, with device and time.
 - **Timestamp:** when it was shared and when it was last picked up.
 
-**Withdraw (browser):** A remote device can withdraw any entry at any time. It stays greyed out in the history, and a download then returns `410 Gone`. An uploaded file is also deleted from the Mac; a file reference never deletes the original file.
-
-**Delete (Mac owner, v0.3):** From the popover and the activity window the Mac owner can instead *delete* an entry outright — the stored file (uploads only; never a reference's original) and the log record are removed completely, leaving no greyed-out trace. This is a deliberate exception to "every action lands in the activity log": the owner's local control surface favours a clean list, while a remote browser can only withdraw (which keeps the trail). It is the owner's single destructive action in the menu bar.
+**Delete (revised v0.3):** Any entry can be *deleted* at any time — from the popover and the activity window on the Mac, and from the browser (`DELETE /api/shares/{id}`). The stored file (uploads only; a file reference never deletes the original) and the log record are removed completely, leaving no greyed-out trace; a download link then returns `404`. This replaces the original *withdraw* (greyed out in the history, `410 Gone`) on both surfaces and is a deliberate exception to "every action lands in the activity log": a single user favours a clean list over an audit trail. Entries withdrawn before this change still show greyed out (and still answer `410`) and can be deleted.
 
 **Picking up on the Mac:** Uploaded files appear in the popover and can be dragged out, revealed in Finder or opened from there. A click copies text to the clipboard, just like in the browser. The popover shows only the latest few active shares; "Show all…" opens a separate activity window with the full history (withdrawn entries included).
 
@@ -67,7 +65,7 @@ Clicking the icon opens an `NSPopover` with SwiftUI content in the Liquid Glass 
 - **Header:** Server address (`https://<name>.local:<port>`) with a copy button and QR code, server on/off toggle.
 - **Inbox:** New uploads at the top, draggable out of the popover, plus "Reveal in Finder" and "Open".
 - **Text:** A field to share text, a "Share clipboard" button.
-- **Activity log:** Compact list; swipe or context menu to withdraw.
+- **Activity log:** Compact list; a Delete button per entry.
 - **Settings:** Separate window with port, inbox folder, password, certificate, launch at login (`SMAppService`).
 
 ### Sharing from other apps
@@ -81,7 +79,7 @@ A single page, optimized for Edge and Chrome on Windows:
 
 - At the top, a drop zone for files and a text field with a "Share" button.
 - Below it, the activity log as a feed, newest first, updated live.
-- A download button per file, a copy button per text, "Withdraw" per entry.
+- A download button per file, a copy button per text, "Delete" per entry.
 - On first login the browser picks a device name, which then appears in the log.
 - The look follows Liquid Glass (`backdrop-filter`, rounded surfaces) and the system's light/dark mode.
 
@@ -174,7 +172,7 @@ The model separates the shared content (`Share`) from everything that happens to
 | PUT | `/api/shares/upload` | Upload a file, streamed, name in the `X-Filename` header |
 | GET | `/api/shares/{id}/download` | Download a file, writes a `downloaded` event |
 | POST | `/api/shares/{id}/copied` | Reports "text copied", writes a `copied` event |
-| DELETE | `/api/shares/{id}` | Withdraw; with `?purge=true` an upload is deleted too |
+| DELETE | `/api/shares/{id}` | Delete the share and its events; an upload's stored file too (`204`, `404` if unknown) |
 | GET | `/api/events` | Server-Sent Events for live updates |
 
 The Mac app uses the same service layer as the API internally, without HTTP. That keeps the log identical on both sides.

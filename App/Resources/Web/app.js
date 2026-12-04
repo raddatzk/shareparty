@@ -106,8 +106,9 @@ function itemView(s) {
     el('pre', { text: body }),
     el('span', { class: 'muted small', text: `${s.kind}${size} · ${when}${s.revokedAt ? ' · withdrawn' : ''}` }),
   ];
+  // Copy/Download only while the share is active; Delete always (also clears older withdrawn entries).
+  const actions = el('div', { class: 'actions' });
   if (!s.revokedAt) {
-    const actions = el('div', { class: 'actions' });
     if (s.kind === 'text') {
       const copyBtn = el('button', { class: 'link', text: 'Copy' });
       copyBtn.addEventListener('click', () => copyShare(s.id, body, copyBtn));
@@ -118,11 +119,11 @@ function itemView(s) {
       dl.setAttribute('download', '');
       actions.append(dl);
     }
-    const withdrawBtn = el('button', { class: 'link danger', text: 'Withdraw' });
-    withdrawBtn.addEventListener('click', () => withdrawShare(s.id));
-    actions.append(withdrawBtn);
-    children.push(actions);
   }
+  const deleteBtn = el('button', { class: 'link danger', text: 'Delete' });
+  deleteBtn.addEventListener('click', () => deleteShare(s.id));
+  actions.append(deleteBtn);
+  children.push(actions);
   return el('div', { class: s.revokedAt ? 'item revoked' : 'item' }, children);
 }
 
@@ -145,11 +146,9 @@ async function copyShare(id, text, button) {
     .then(() => refresh());
 }
 
-async function withdrawShare(id) {
-  const response = await fetch(`/api/shares/${id}/withdraw`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-  });
+// Deletes a share for good: it disappears from the log, and an uploaded file is removed from the Mac.
+async function deleteShare(id) {
+  const response = await fetch(`/api/shares/${id}`, { method: 'DELETE' });
   if (response.status === 401) { route(); return; }
   refresh();
 }

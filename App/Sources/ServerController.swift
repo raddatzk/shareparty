@@ -22,7 +22,7 @@ final class ServerController {
         case failed(String)
     }
 
-    /// A recent share for the popover inbox: text to copy, or a file to reveal, drag out and withdraw.
+    /// A recent share for the popover inbox: text to copy, or a file to reveal, drag out and delete.
     struct RecentItem: Identifiable, Equatable {
         enum Content: Equatable {
             case text(String)
@@ -175,7 +175,7 @@ final class ServerController {
             }
 
             // Keep the popover in step with every store change, including uploads, copies and
-            // withdraws made from a browser — otherwise remote activity never shows in the menu bar.
+            // deletes made from a browser — otherwise remote activity never shows in the menu bar.
             changesTask = Task { [weak self] in
                 let changes = await store.changes()
                 await self?.refresh()
@@ -233,19 +233,10 @@ final class ServerController {
         }
     }
 
-    /// Withdraws a share from the popover (logged as a `revoked` event by the Mac).
-    func withdraw(_ id: UUID) {
-        guard let store else { return }
-        Task {
-            _ = try? await store.revoke(id)
-            await refresh()
-        }
-    }
-
     /// Hard-deletes a share from the popover: removes it and its events from the log entirely, and for
     /// an upload also deletes the stored file. A `.fileRef` only drops the reference — the original file
-    /// is never touched. This is the Mac owner's destructive action (CONCEPT.md note on the deviation
-    /// from the always-logged principle); a remote browser can only withdraw.
+    /// is never touched. This is the single destructive action (CONCEPT.md note on the deviation
+    /// from the always-logged principle); a browser deletes the same way (`DELETE /api/shares/:id`).
     func delete(_ id: UUID) {
         guard let store else { return }
         Task {

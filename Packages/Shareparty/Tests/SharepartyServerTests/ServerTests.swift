@@ -157,18 +157,40 @@ import SharepartyCore
         }
     }
 
-    @Test func withdrawMarksTheShareRevoked() async throws {
+    @Test func deleteRemovesTheShareFromTheLog() async throws {
         let app = Application(router: try setup(password: "pw").router())
         try await app.test(.router) { client in
             let cookie = try await login(client, password: "pw")
-            let id = try await shareText(client, cookie: cookie, text: "to be withdrawn")
+            let id = try await shareText(client, cookie: cookie, text: "to be deleted")
             var headers = sameOrigin
             headers[.cookie] = cookie
-            try await client.execute(uri: "/api/shares/\(id)/withdraw", method: .post, headers: headers) { response in
-                #expect(response.status == .ok)
-                let body = String(buffer: response.body)
-                #expect(body.contains("\"revokedAt\""))
-                #expect(body.contains("\"revoked\""))
+            try await client.execute(uri: "/api/shares/\(id)", method: .delete, headers: headers) { response in
+                #expect(response.status == .noContent)
+            }
+            try await client.execute(uri: "/api/shares", method: .get, headers: [.cookie: cookie]) { response in
+                #expect(String(buffer: response.body).contains("to be deleted") == false)
+            }
+            // Deleting it again: it's gone.
+            try await client.execute(uri: "/api/shares/\(id)", method: .delete, headers: headers) { response in
+                #expect(response.status == .notFound)
+            }
+        }
+    }
+
+    @Test func deleteNeedsASessionAndASameOriginRequest() async throws {
+        let app = Application(router: try setup(password: "pw").router())
+        try await app.test(.router) { client in
+            let cookie = try await login(client, password: "pw")
+            let id = try await shareText(client, cookie: cookie, text: "keep me")
+            try await client.execute(uri: "/api/shares/\(id)", method: .delete, headers: sameOrigin) { response in
+                #expect(response.status == .unauthorized)
+            }
+            try await client.execute(uri: "/api/shares/\(id)", method: .delete,
+                                     headers: [.cookie: cookie, .origin: "https://evil.example"]) { response in
+                #expect(response.status == .forbidden)
+            }
+            try await client.execute(uri: "/api/shares", method: .get, headers: [.cookie: cookie]) { response in
+                #expect(String(buffer: response.body).contains("keep me"))
             }
         }
     }
@@ -240,7 +262,7 @@ import SharepartyCore
         }
     }
 
-    @Test func withdrawingAnUploadPurgesTheFile() async throws {
+    @Test func deletingAnUploadRemovesTheFile() async throws {
         let dir = Self.uniqueUploadsDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         let app = Application(router: try setup(password: "pw", uploadsDir: dir).router())
@@ -252,9 +274,8 @@ import SharepartyCore
 
             var headers = sameOrigin
             headers[.cookie] = cookie
-            try await client.execute(uri: "/api/shares/\(result.id)/withdraw", method: .post, headers: headers) { response in
-                #expect(response.status == .ok)
-                #expect(String(buffer: response.body).contains("\"purged\""))
+            try await client.execute(uri: "/api/shares/\(result.id)", method: .delete, headers: headers) { response in
+                #expect(response.status == .noContent)
             }
             #expect(FileManager.default.fileExists(atPath: folder.path) == false)
         }
@@ -318,23 +339,21 @@ import SharepartyCore
                 #expect(response.headers[.acceptRanges] == "bytes")
             }
 
-            // Withdrawing a reference revokes it but must not delete the original file.
+            // Deleting a reference drops the share but must never delete the original file.
             var headers = sameOrigin
             headers[.cookie] = cookie
-            try await client.execute(uri: "/api/shares/\(share.id)/withdraw", method: .post, headers: headers) { response in
-                #expect(response.status == .ok)
-                #expect(String(buffer: response.body).contains("\"revoked\""))
-                #expect(String(buffer: response.body).contains("\"purged\"") == false)
+            try await client.execute(uri: "/api/shares/\(share.id)", method: .delete, headers: headers) { response in
+                #expect(response.status == .noContent)
             }
             #expect(FileManager.default.fileExists(atPath: file.path))
             try await client.execute(uri: "/api/shares/\(share.id)/download", method: .get,
                                      headers: [.cookie: cookie]) { response in
-                #expect(response.status == .gone)
+                #expect(response.status == .notFound)
             }
         }
     }
 
-    @Test func downloadingAWithdrawnUploadIsGone() async throws {
+    @Test func downloadingADeletedUploadIsNotFound() async throws {
         let dir = Self.uniqueUploadsDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         let app = Application(router: try setup(password: "pw", uploadsDir: dir).router())
@@ -343,12 +362,12 @@ import SharepartyCore
             let result = try await upload(client, cookie: cookie, filename: "gone.txt", bytes: "bye")
             var headers = sameOrigin
             headers[.cookie] = cookie
-            try await client.execute(uri: "/api/shares/\(result.id)/withdraw", method: .post, headers: headers) { response in
-                #expect(response.status == .ok)
+            try await client.execute(uri: "/api/shares/\(result.id)", method: .delete, headers: headers) { response in
+                #expect(response.status == .noContent)
             }
             try await client.execute(uri: "/api/shares/\(result.id)/download", method: .get,
                                      headers: [.cookie: cookie]) { response in
-                #expect(response.status == .gone)
+                #expect(response.status == .notFound)
             }
         }
     }
