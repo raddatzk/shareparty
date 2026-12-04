@@ -46,6 +46,7 @@ final class ServerController {
 
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var store: Store?
+    @ObservationIgnored private var outboxWatcher: OutboxWatcher?
     @ObservationIgnored private let credentials: Credentials
 
     init() {
@@ -101,6 +102,13 @@ final class ServerController {
             self.fingerprint = try ca.fingerprint
             self.state = .running
 
+            // Import files handed over by the sandboxed Share Extension through the App Group outbox.
+            let watcher = OutboxWatcher(store: store, uploads: uploads) { [weak self] in
+                Task { @MainActor in await self?.refresh() }
+            }
+            watcher.start()
+            self.outboxWatcher = watcher
+
             task = Task { [weak self] in
                 do {
                     try await server.run()
@@ -119,6 +127,8 @@ final class ServerController {
     }
 
     func stop() {
+        outboxWatcher?.stop()
+        outboxWatcher = nil
         task?.cancel()
         task = nil
         store = nil

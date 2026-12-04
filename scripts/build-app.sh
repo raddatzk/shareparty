@@ -5,9 +5,11 @@
 #   IDENTITY="Developer ID Application" scripts/build-app.sh   for distribution (secure timestamp)
 #   IDENTITY=- scripts/build-app.sh                            ad-hoc (local smoke test, no account)
 #
-# Unlike sshvault, shareparty needs no provisioning profile and no entitlements: it is a single
-# non-sandboxed app that uses the default login keychain, so a plain Developer ID signature with the
-# hardened runtime is enough for notarization.
+# shareparty needs no provisioning profile: the app is non-sandboxed and uses the default login
+# keychain. It does carry two entitlements files — the app and the sandboxed Share Extension share an
+# App Group (group.me.raddatz.shareparty) — which are applied at signing time. The app and the
+# embedded extension are signed inside-out with the hardened runtime, which is enough for notarization
+# (App Groups work with a Developer ID signature; no profile needed).
 #
 # VERSION (default: git describe) sets the bundle's version keys. The result is build/shareparty.app.
 set -euo pipefail
@@ -50,13 +52,20 @@ mkdir -p "$REPO/build"
 TS=--timestamp=none
 [[ "$IDENTITY" == Developer\ ID* ]] && TS=--timestamp
 
+APP_ENTITLEMENTS="$REPO/App/shareparty.entitlements"
+EXT_ENTITLEMENTS="$REPO/ShareExtension/ShareExtension.entitlements"
+
 say "sign with \"$IDENTITY\""
-# Sign any embedded frameworks/dylibs first (there usually are none: the Swift package links
-# statically), then the app bundle. Hardened runtime everywhere, no get-task-allow.
+# Sign inside-out, hardened runtime everywhere, no get-task-allow: embedded frameworks/dylibs first
+# (there usually are none — the Swift package links statically), then the embedded Share Extension
+# with its own entitlements, then the app bundle with its App Group entitlement.
 for item in "$OUT"/Contents/Frameworks/*(N); do
   codesign --force --options runtime "$TS" --sign "$IDENTITY" "$item"
 done
-codesign --force --options runtime "$TS" --sign "$IDENTITY" "$OUT"
+for appex in "$OUT"/Contents/PlugIns/*.appex(N); do
+  codesign --force --options runtime "$TS" --entitlements "$EXT_ENTITLEMENTS" --sign "$IDENTITY" "$appex"
+done
+codesign --force --options runtime "$TS" --entitlements "$APP_ENTITLEMENTS" --sign "$IDENTITY" "$OUT"
 codesign --verify --strict "$OUT"
 
 say "ok: $OUT ($SHORT build $BUILDNUM)"

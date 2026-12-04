@@ -11,10 +11,13 @@ brew install --cask raddatzk/tap/shareparty
 
 The pipeline lives in [`scripts/`](../scripts), [`packaging/`](../packaging) and
 [`.github/workflows/release.yml`](../.github/workflows/release.yml). It is modelled on
-`../sshvault`, minus the parts that project needs and shareparty does not: shareparty is a
-single non-sandboxed app that uses the default login keychain, so there is **no
-provisioning profile and no entitlements** — a plain Developer ID signature with the
-hardened runtime is enough for notarization.
+`../sshvault`, minus the provisioning profile that project needs: shareparty's app is
+non-sandboxed and uses the default login keychain, so **no provisioning profile** is
+required. The app does embed a sandboxed Share Extension, so two entitlements files are
+applied at signing (both targets share the App Group `group.me.raddatz.shareparty`); the
+app and the extension are signed inside-out with the hardened runtime, which notarizes
+without a profile (App Groups work with a Developer ID signature). The App Group must be
+registered once in the Developer portal (see below).
 
 ## Scripts
 
@@ -40,6 +43,11 @@ IDENTITY=- scripts/build-app.sh
 - Create an **App Store Connect API key** (Users and Access → Integrations → App Store
   Connect API) with the *Developer* role. Download the `AuthKey_XXXXXXXXXX.p8` **once** —
   it cannot be downloaded again. Note the **Key ID** and the **Issuer ID**.
+- Register the **App Group** `group.me.raddatz.shareparty` (Certificates, Identifiers &
+  Profiles → Identifiers → App Groups). The app and the Share Extension share it to hand
+  over files; without it the Share Extension's drop-off folder never appears and the
+  feature is a no-op (the app still runs). No provisioning profile is needed — the entitlement
+  is applied directly at signing.
 
 ### 2. The Homebrew tap
 

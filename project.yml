@@ -1,6 +1,7 @@
 # XcodeGen project for shareparty (CONCEPT.md "Architecture"). The .xcodeproj is generated and not
 # in git; run `make generate` (or `xcodegen generate`) after changing this file. The app target links
-# the local Swift package in Packages/Shareparty; the sandboxed Share Extension target comes in v0.2.
+# the local Swift package in Packages/Shareparty and embeds the sandboxed Share Extension, which hands
+# shared files to the app through the App Group group.me.raddatz.shareparty.
 name: shareparty
 
 options:
@@ -32,6 +33,7 @@ targets:
     platform: macOS
     sources:
       - path: App/Sources
+      - path: Shared
       - path: App/Resources/Web
         type: folder
         buildPhase: resources
@@ -40,10 +42,15 @@ targets:
         product: SharepartyCore
       - package: Shareparty
         product: SharepartyServer
+      # Embed the Share Extension into Contents/PlugIns.
+      - target: ShareExtension
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: me.raddatz.shareparty
         PRODUCT_NAME: shareparty
+        # Non-sandboxed; the entitlements file carries only the shared App Group.
+        CODE_SIGN_ENTITLEMENTS: App/shareparty.entitlements
     info:
       path: App/Info.plist
       properties:
@@ -58,3 +65,36 @@ targets:
         LSUIElement: true
         CFBundleDevelopmentRegion: en
         NSHumanReadableCopyright: "MIT License"
+
+  # The sandboxed Share Extension (CONCEPT.md "Share Extension"). It copies shared files into the App
+  # Group outbox; the running app imports them. Its bundle id is prefixed by the app's, as required.
+  ShareExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: ShareExtension
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: me.raddatz.shareparty.ShareExtension
+        PRODUCT_NAME: ShareExtension
+        PRODUCT_MODULE_NAME: ShareExtension
+        CODE_SIGN_ENTITLEMENTS: ShareExtension/ShareExtension.entitlements
+        # Not a UI app: no Dock icon handling needed, but keep the deployment target in step.
+        SKIP_INSTALL: YES
+    info:
+      path: ShareExtension/Info.plist
+      properties:
+        CFBundleName: shareparty
+        CFBundleDisplayName: shareparty
+        CFBundlePackageType: XPC!
+        CFBundleShortVersionString: "0.0.1"
+        CFBundleVersion: "1"
+        LSMinimumSystemVersion: "26.0"
+        CFBundleDevelopmentRegion: en
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsFileWithMaxCount: 100
