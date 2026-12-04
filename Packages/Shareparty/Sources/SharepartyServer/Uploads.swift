@@ -45,4 +45,15 @@ public struct Uploads: Sendable {
         let folder = directory.appendingPathComponent(shareID.uuidString, isDirectory: true)
         try? FileManager.default.removeItem(at: folder)
     }
+
+    /// Removes a stored upload by its recorded path, deleting the per-share folder that contains it.
+    /// Use this to purge on withdraw: `makeFile` always nests the file one folder deep
+    /// (…/<shareID>/<name>), so the parent is exactly that per-share folder. Unlike `removeFile`, this
+    /// works even after the inbox folder was changed, because it does not reconstruct the path from
+    /// the current `directory`. Safe to call when already gone.
+    public func removeStoredFile(at storedPath: String) {
+        let folder = (storedPath as NSString).deletingLastPathComponent
+        guard !folder.isEmpty, folder != "/" else { return }
+        try? FileManager.default.removeItem(atPath: folder)
+    }
 }

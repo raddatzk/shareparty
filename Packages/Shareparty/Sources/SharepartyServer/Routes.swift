@@ -211,7 +211,7 @@ struct Routes: Sendable {
             }
             if share.kind == .upload,
                let path = share.storedPath, FileManager.default.fileExists(atPath: path) {
-                uploads.removeFile(shareID: id)
+                uploads.removeStoredFile(at: path)
                 _ = try? await store.record(Event(shareId: id, action: .purged, deviceId: context.authDeviceId))
             }
             guard let entry = try await store.logEntry(id) else { throw HTTPError(.notFound) }
