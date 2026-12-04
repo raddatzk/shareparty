@@ -64,6 +64,7 @@ final class ServerController {
     static let maxUploadBytes = 2 << 30
 
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var changesTask: Task<Void, Never>?
     @ObservationIgnored private var store: Store?
     @ObservationIgnored private var outboxWatcher: OutboxWatcher?
     @ObservationIgnored private let credentials: Credentials
@@ -139,7 +140,16 @@ final class ServerController {
                 self?.task = nil
                 if self?.state == .running { self?.state = .stopped }
             }
-            Task { await refresh() }
+
+            // Keep the popover in step with every store change, including uploads, copies and
+            // withdraws made from a browser — otherwise remote activity never shows in the menu bar.
+            changesTask = Task { [weak self] in
+                let changes = await store.changes()
+                await self?.refresh()
+                for await _ in changes {
+                    await self?.refresh()
+                }
+            }
         } catch {
             state = .failed(String(describing: error))
         }
@@ -148,6 +158,8 @@ final class ServerController {
     func stop() {
         outboxWatcher?.stop()
         outboxWatcher = nil
+        changesTask?.cancel()
+        changesTask = nil
         task?.cancel()
         task = nil
         store = nil
