@@ -165,6 +165,18 @@ async function refresh() {
   }
 }
 
+let uploadStatusTimer = null;
+
+/// Briefly confirms a successful upload, then fades the message out on its own.
+function flashUploadStatus(message) {
+  const node = $('upload-status');
+  if (!node) return;
+  node.textContent = message; // textContent: the file name is user content, never innerHTML
+  node.hidden = false;
+  clearTimeout(uploadStatusTimer);
+  uploadStatusTimer = setTimeout(() => { node.hidden = true; }, 3000);
+}
+
 /// Uploads one File, streaming it to /api/shares/upload with progress. Resolves true on success.
 /// Used by both the file picker and drag-and-drop.
 function upload(file) {
@@ -190,6 +202,7 @@ function upload(file) {
       $('upload').disabled = false;
       if (xhr.status === 401) { route(); resolve(false); return; }
       if (xhr.status === 201) {
+        flashUploadStatus(`Uploaded “${file.name}”`);
         refresh();
         resolve(true);
       } else {
