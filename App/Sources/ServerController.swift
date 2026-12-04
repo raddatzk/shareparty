@@ -21,10 +21,17 @@ final class ServerController {
         case failed(String)
     }
 
+    /// A recent text share, enough for the popover to show it and offer withdraw/copy.
+    struct RecentShare: Identifiable, Equatable {
+        let id: UUID
+        let text: String
+        let revoked: Bool
+    }
+
     private(set) var state: State = .stopped
     private(set) var addresses: [String] = []
     private(set) var fingerprint: String = ""
-    private(set) var recentTexts: [String] = []
+    private(set) var recentShares: [RecentShare] = []
     /// True until the Mac owner has set the password that remote browsers log in with.
     private(set) var needsSetup: Bool
 
@@ -119,10 +126,22 @@ final class ServerController {
         }
     }
 
+    /// Withdraws a share from the popover (logged as a `revoked` event by the Mac).
+    func withdraw(_ id: UUID) {
+        guard let store else { return }
+        Task {
+            _ = try? await store.revoke(id)
+            await refresh()
+        }
+    }
+
     private func refresh() async {
         guard let store else { return }
         let entries = (try? await store.log()) ?? []
-        recentTexts = entries.compactMap(\.share.text)
+        recentShares = entries.compactMap { entry in
+            guard entry.share.kind == .text, let text = entry.share.text else { return nil }
+            return RecentShare(id: entry.share.id, text: text, revoked: entry.share.revokedAt != nil)
+        }
     }
 
     // MARK: - Paths and resources

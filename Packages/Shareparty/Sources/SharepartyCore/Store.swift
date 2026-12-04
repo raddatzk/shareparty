@@ -144,6 +144,15 @@ public actor Store {
         try dbQueue.read { db in try Share.fetchOne(db, key: id) }
     }
 
+    /// One share with its events, newest events last. Nil when the share does not exist.
+    public func logEntry(_ id: UUID) throws -> LogEntry? {
+        try dbQueue.read { db in
+            guard let share = try Share.fetchOne(db, key: id) else { return nil }
+            let events = try Event.filter(Column("shareId") == id).order(Column("at")).fetchAll(db)
+            return LogEntry(share: share, events: events)
+        }
+    }
+
     // MARK: - Sessions (CONCEPT.md "Login and session")
 
     /// Creates a session for the device with this name (a browser), returning the raw token. Only

@@ -80,10 +80,36 @@ struct Routes: Sendable {
             let text = body.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { throw HTTPError(.badRequest) }
             let share = try await store.shareText(text, from: context.authDeviceId)
-            let entry = try await store.log().first { $0.share.id == share.id }
-                ?? LogEntry(share: share, events: [])
+            let entry = try await store.logEntry(share.id) ?? LogEntry(share: share, events: [])
             return .init(status: .created, response: APILogEntry(entry))
         }
+
+        // Withdraw a share (CONCEPT.md "Activity log … withdraw"): marks it revoked and logs the event.
+        protected.post("/api/shares/:id/withdraw") { _, context -> APILogEntry in
+            let id = try Self.shareID(context)
+            guard try await store.revoke(id, by: context.authDeviceId) != nil,
+                  let entry = try await store.logEntry(id)
+            else { throw HTTPError(.notFound) }
+            return APILogEntry(entry)
+        }
+
+        // Records that a device copied a text share (a "pickup" in the activity log).
+        protected.post("/api/shares/:id/copied") { request, context -> Response in
+            let id = try Self.shareID(context)
+            guard try await store.share(id) != nil else { throw HTTPError(.notFound) }
+            _ = try await store.record(Event(
+                shareId: id, action: .copied, deviceId: context.authDeviceId,
+                ip: context.clientIP, userAgent: request.headers[.userAgent]))
+            return Response(status: .noContent)
+        }
+    }
+
+    /// Parses the `:id` path parameter as a share UUID.
+    private static func shareID(_ context: ServerContext) throws -> UUID {
+        guard let raw = context.parameters.get("id"), let id = UUID(uuidString: raw) else {
+            throw HTTPError(.badRequest, message: "invalid share id")
+        }
+        return id
     }
 }
 

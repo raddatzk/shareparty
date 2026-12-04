@@ -99,3 +99,5 @@ textarea {
 .item { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; }
 .item.revoked { opacity: 0.5; }
 .item pre { margin: 0; white-space: pre-wrap; font: inherit; }
+.actions { display: flex; gap: 14px; margin-top: 2px; }
+button.link.danger { color: #d7263d; }

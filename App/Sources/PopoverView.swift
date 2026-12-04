@@ -101,13 +101,31 @@ struct PopoverView: View {
                 Button("Share", action: send)
                     .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            if !server.recentTexts.isEmpty {
-                ForEach(Array(server.recentTexts.prefix(5).enumerated()), id: \.offset) { _, text in
-                    Text(text)
+            ForEach(server.recentShares.prefix(5)) { share in
+                HStack(alignment: .top, spacing: 8) {
+                    Text(share.text)
                         .font(.caption)
                         .lineLimit(2)
-                        .padding(.vertical, 2)
+                        .strikethrough(share.revoked)
+                        .foregroundStyle(share.revoked ? .secondary : .primary)
+                    Spacer()
+                    if !share.revoked {
+                        Button {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(share.text, forType: .string)
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                        }
+                        .buttonStyle(.borderless)
+                        Button(role: .destructive) {
+                            server.withdraw(share.id)
+                        } label: {
+                            Image(systemName: "arrow.uturn.backward")
+                        }
+                        .buttonStyle(.borderless)
+                    }
                 }
+                .padding(.vertical, 2)
             }
         }
     }

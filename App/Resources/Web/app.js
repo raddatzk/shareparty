@@ -87,19 +87,62 @@ async function logout() {
   route();
 }
 
+function itemView(s) {
+  const when = new Date(s.createdAt).toLocaleString();
+  const body = s.kind === 'text' ? (s.text ?? '') : (s.title ?? s.kind);
+  const children = [
+    el('pre', { text: body }),
+    el('span', { class: 'muted small', text: `${s.kind} · ${when}${s.revokedAt ? ' · withdrawn' : ''}` }),
+  ];
+  if (!s.revokedAt) {
+    const actions = el('div', { class: 'actions' });
+    if (s.kind === 'text') {
+      const copyBtn = el('button', { class: 'link', text: 'Copy' });
+      copyBtn.addEventListener('click', () => copyShare(s.id, body, copyBtn));
+      actions.append(copyBtn);
+    }
+    const withdrawBtn = el('button', { class: 'link danger', text: 'Withdraw' });
+    withdrawBtn.addEventListener('click', () => withdrawShare(s.id));
+    actions.append(withdrawBtn);
+    children.push(actions);
+  }
+  return el('div', { class: s.revokedAt ? 'item revoked' : 'item' }, children);
+}
+
+async function copyShare(id, text, button) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (e) {
+    // Fallback for browsers without the async clipboard API in this context.
+    const area = el('textarea', {});
+    area.value = text;
+    document.body.append(area);
+    area.select();
+    document.execCommand('copy');
+    area.remove();
+  }
+  button.textContent = 'Copied';
+  setTimeout(() => { button.textContent = 'Copy'; }, 1500);
+  // Record the pickup; ignore failures, the copy already happened.
+  fetch(`/api/shares/${id}/copied`, { method: 'POST', headers: { 'Content-Type': 'application/json' } })
+    .then(() => refresh());
+}
+
+async function withdrawShare(id) {
+  const response = await fetch(`/api/shares/${id}/withdraw`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (response.status === 401) { route(); return; }
+  refresh();
+}
+
 async function refresh() {
   try {
     const response = await fetch('/api/shares');
     if (response.status === 401) { route(); return; } // session expired
     const shares = await response.json();
-    $('log').replaceChildren(...shares.map((s) => {
-      const when = new Date(s.createdAt).toLocaleString();
-      const body = s.kind === 'text' ? (s.text ?? '') : (s.title ?? s.kind);
-      return el('div', { class: s.revokedAt ? 'item revoked' : 'item' }, [
-        el('pre', { text: body }),
-        el('span', { class: 'muted small', text: `${s.kind} · ${when}${s.revokedAt ? ' · withdrawn' : ''}` }),
-      ]);
-    }));
+    $('log').replaceChildren(...shares.map(itemView));
   } catch (e) {
     $('log').replaceChildren(el('p', { class: 'muted', text: 'Could not load activity.' }));
   }

@@ -23,6 +23,20 @@ public struct ServerContext: RequestContext, RemoteAddressRequestContext {
     }
 
     public var clientIP: String { remoteAddress?.ipAddress ?? "?" }
+
+    /// Encode/decode JSON dates as ISO8601, so the web UI's `new Date(…)` parses them correctly
+    /// (the default strategy would emit a bare reference-date number and shift every timestamp).
+    public var responseEncoder: JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }
+
+    public var requestDecoder: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }
 }
 
 /// A static web asset (page, script, style) served from the app bundle.

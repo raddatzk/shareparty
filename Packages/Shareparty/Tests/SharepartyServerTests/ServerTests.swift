@@ -23,6 +23,23 @@ import SharepartyCore
         [.contentType: "application/json", .origin: "https://localhost"]
     }
 
+    private struct CreatedShare: Decodable { let id: String }
+
+    /// Shares a text as the logged-in device and returns the new share's id.
+    private func shareText(_ client: some TestClientProtocol, cookie: String, text: String) async throws -> String {
+        var headers = sameOrigin
+        headers[.cookie] = cookie
+        var id = ""
+        try await client.execute(
+            uri: "/api/shares/text", method: .post, headers: headers,
+            body: ByteBuffer(string: #"{"text":"\#(text)"}"#)
+        ) { response in
+            #expect(response.status == .created)
+            id = try JSONDecoder().decode(CreatedShare.self, from: Data(response.body.readableBytesView)).id
+        }
+        return id
+    }
+
     private func login(_ client: some TestClientProtocol, password: String, device: String = "HP") async throws -> String {
         var cookie = ""
         try await client.execute(
@@ -114,6 +131,51 @@ import SharepartyCore
             try await client.execute(uri: "/api/shares", method: .get, headers: [.cookie: cookie]) { response in
                 #expect(response.status == .ok)
                 #expect(String(buffer: response.body).contains("from the authed browser"))
+            }
+        }
+    }
+
+    @Test func withdrawMarksTheShareRevoked() async throws {
+        let app = Application(router: try setup(password: "pw").router())
+        try await app.test(.router) { client in
+            let cookie = try await login(client, password: "pw")
+            let id = try await shareText(client, cookie: cookie, text: "to be withdrawn")
+            var headers = sameOrigin
+            headers[.cookie] = cookie
+            try await client.execute(uri: "/api/shares/\(id)/withdraw", method: .post, headers: headers) { response in
+                #expect(response.status == .ok)
+                let body = String(buffer: response.body)
+                #expect(body.contains("\"revokedAt\""))
+                #expect(body.contains("\"revoked\""))
+            }
+        }
+    }
+
+    @Test func copyIsRecordedAsAnEvent() async throws {
+        let app = Application(router: try setup(password: "pw").router())
+        try await app.test(.router) { client in
+            let cookie = try await login(client, password: "pw")
+            let id = try await shareText(client, cookie: cookie, text: "copy me")
+            var headers = sameOrigin
+            headers[.cookie] = cookie
+            try await client.execute(uri: "/api/shares/\(id)/copied", method: .post, headers: headers) { response in
+                #expect(response.status == .noContent)
+            }
+            try await client.execute(uri: "/api/shares", method: .get, headers: [.cookie: cookie]) { response in
+                #expect(String(buffer: response.body).contains("\"copied\""))
+            }
+        }
+    }
+
+    @Test func datesAreEncodedAsISO8601() async throws {
+        let app = Application(router: try setup(password: "pw").router())
+        try await app.test(.router) { client in
+            let cookie = try await login(client, password: "pw")
+            _ = try await shareText(client, cookie: cookie, text: "when?")
+            try await client.execute(uri: "/api/shares", method: .get, headers: [.cookie: cookie]) { response in
+                // ISO8601 timestamps start with the year and a "T", e.g. 2026-12-04T12:00:00Z.
+                #expect(String(buffer: response.body).contains("T"))
+                #expect(String(buffer: response.body).range(of: #""createdAt":"20"#) != nil)
             }
         }
     }
