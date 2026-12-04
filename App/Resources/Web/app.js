@@ -2,6 +2,10 @@
 
 const $ = (id) => document.getElementById(id);
 
+// Content-encryption state (CONCEPT.md "Content encryption"): whether the Mac has it on, and the
+// content key for this tab session once unwrapped. Both off/null when the layer is disabled.
+const state = { encryption: false, contentKey: null };
+
 function el(tag, props = {}, children = []) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(props)) {
@@ -44,6 +48,7 @@ async function route() {
     show('setup-needed');
     return;
   }
+  state.encryption = !!me.encryption;
   if (me.needsSetup) {
     stopLiveUpdates();
     show('setup-needed');
@@ -52,6 +57,22 @@ async function route() {
     show('login');
     $('password').focus();
   } else {
+    // With encryption on, the app needs the content key. It lives in sessionStorage for the tab; if it
+    // isn't there (a fresh tab), ask for the password again to unlock it, even though the session is
+    // still valid.
+    if (state.encryption) {
+      state.contentKey = await SPCrypto.recallKey();
+      if (!state.contentKey) {
+        stopLiveUpdates();
+        show('login');
+        $('login-hint').hidden = false;
+        $('password').focus();
+        return;
+      }
+    } else {
+      state.contentKey = null;
+      SPCrypto.forgetKey();
+    }
     show('app');
     startLiveUpdates();
   }
@@ -70,7 +91,20 @@ async function login(event) {
     }),
   });
   if (response.ok) {
+    const password = $('password').value;
     $('password').value = '';
+    if (state.encryption) {
+      try {
+        const blob = await (await fetch('/api/content-key')).arrayBuffer();
+        state.contentKey = await SPCrypto.unwrapContentKey(blob, password);
+        await SPCrypto.rememberKey(state.contentKey);
+      } catch (e) {
+        error.textContent = 'Logged in, but the encrypted content could not be unlocked.';
+        error.hidden = false;
+        return;
+      }
+    }
+    $('login-hint').hidden = true;
     route();
   } else if (response.status === 429) {
     error.textContent = 'Too many attempts. Wait a moment and try again.';
@@ -87,6 +121,8 @@ async function logout() {
     headers: { 'Content-Type': 'application/json' },
   });
   stopLiveUpdates();
+  SPCrypto.forgetKey();
+  state.contentKey = null;
   route();
 }
 
@@ -115,9 +151,17 @@ function itemView(s) {
       actions.append(copyBtn);
     }
     if (s.kind === 'upload' || s.kind === 'fileRef') {
-      const dl = el('a', { class: 'link', href: `/api/shares/${s.id}/download`, text: 'Download' });
-      dl.setAttribute('download', '');
-      actions.append(dl);
+      if (state.encryption) {
+        // Encrypted: the browser must decrypt before saving, so a plain link won't do — stream it
+        // through the service worker instead (see secureDownload).
+        const dl = el('button', { class: 'link', text: 'Download' });
+        dl.addEventListener('click', () => secureDownload(s, dl));
+        actions.append(dl);
+      } else {
+        const dl = el('a', { class: 'link', href: `/api/shares/${s.id}/download`, text: 'Download' });
+        dl.setAttribute('download', '');
+        actions.append(dl);
+      }
     }
   }
   const deleteBtn = el('button', { class: 'link danger', text: 'Delete' });
@@ -158,6 +202,15 @@ async function refresh() {
     const response = await fetch('/api/shares');
     if (response.status === 401) { route(); return; } // session expired
     const shares = await response.json();
+    // When encryption is on, a text share's content arrives as ciphertext; decrypt it for display.
+    if (state.encryption && state.contentKey) {
+      for (const share of shares) {
+        if (share.kind === 'text' && share.text) {
+          try { share.text = await SPCrypto.openText(state.contentKey, share.text); }
+          catch (e) { share.text = '[could not decrypt]'; }
+        }
+      }
+    }
     $('log').replaceChildren(...shares.map(itemView));
   } catch (e) {
     $('log').replaceChildren(el('p', { class: 'muted', text: 'Could not load activity.' }));
@@ -225,16 +278,18 @@ function uploadFromPicker() {
   const input = $('file');
   const file = input.files[0];
   if (!file) return;
-  upload(file).then((ok) => { if (ok) input.value = ''; });
+  const run = state.encryption ? secureUpload : upload;
+  run(file).then((ok) => { if (ok) input.value = ''; });
 }
 
 async function share() {
   const text = $('text').value.trim();
   if (!text) return;
+  const payload = state.encryption ? await SPCrypto.sealText(state.contentKey, text) : text;
   const response = await fetch('/api/shares/text', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text: payload }),
   });
   if (response.status === 401) { route(); return; }
   if (response.ok) {
@@ -293,3 +348,196 @@ document.addEventListener('DOMContentLoaded', () => {
   setupDragAndDrop();
   route();
 });
+
+
+// --- content encryption: upload and download --------------------------------------------------------
+
+// Whether this browser can send a streaming fetch request body (Chromium can, over HTTP/2 — which the
+// server now speaks; Safari/Firefox can't yet). Decides the encrypted-upload path below.
+const supportsRequestStreaming = (() => {
+  try {
+    let duplexAccessed = false;
+    const request = new Request('http://x', {
+      method: 'POST', body: new ReadableStream(),
+      get duplex() { duplexAccessed = true; return 'half'; },
+    });
+    return duplexAccessed && !request.headers.has('Content-Type');
+  } catch (e) {
+    return false;
+  }
+})();
+
+/// A readable stream that seals `file` frame by frame, so an encrypted upload of any size streams to
+/// disk-on-the-Mac without being held in memory. Reports progress as a fraction.
+function sealingStream(file, key, onProgress) {
+  const id = SPCrypto.newMessageID();
+  const total = file.size;
+  const chunks = Math.max(1, Math.ceil(total / SPCrypto.CHUNK));
+  let index = 0;
+  let offset = 0;
+  let headerSent = false;
+  return new ReadableStream({
+    async pull(controller) {
+      if (!headerSent) { controller.enqueue(SPCrypto.streamHeader(id)); headerSent = true; }
+      if (index >= chunks) { controller.close(); return; }
+      const end = Math.min(offset + SPCrypto.CHUNK, total);
+      const plaintext = new Uint8Array(await file.slice(offset, end).arrayBuffer());
+      const isLast = index === chunks - 1;
+      const sealed = await SPCrypto.sealChunk(key, plaintext, id, index, isLast);
+      controller.enqueue(SPCrypto.framedChunk(sealed, isLast));
+      offset = end;
+      index += 1;
+      if (onProgress) onProgress(offset / (total || 1));
+    },
+  });
+}
+
+/// Encrypted upload. On Chromium it streams the sealed frames straight through (any size); elsewhere
+/// it seals the whole file in memory first, capped so a huge file can't exhaust it. Resolves true on
+/// success.
+const BUFFERED_UPLOAD_CAP = 200 * 1024 * 1024;
+async function secureUpload(file) {
+  const error = $('upload-error');
+  error.hidden = true;
+  const prog = $('progress');
+  const headers = { 'X-Filename': encodeURIComponent(file.name), 'Content-Type': 'application/octet-stream' };
+  prog.hidden = false;
+  prog.value = 0;
+  $('upload').disabled = true;
+  try {
+    let response;
+    if (supportsRequestStreaming) {
+      const body = sealingStream(file, state.contentKey, (f) => { prog.value = f * 100; });
+      response = await fetch('/api/shares/upload', { method: 'POST', headers, body, duplex: 'half' });
+    } else {
+      if (file.size > BUFFERED_UPLOAD_CAP) {
+        error.textContent = 'This browser can only encrypt uploads up to 200 MB. Use Edge or Chrome for larger files.';
+        error.hidden = false;
+        prog.hidden = true;
+        $('upload').disabled = false;
+        return false;
+      }
+      const sealed = await SPCrypto.sealBytes(state.contentKey, new Uint8Array(await file.arrayBuffer()));
+      prog.value = 60;
+      response = await fetch('/api/shares/upload', { method: 'POST', headers, body: sealed });
+    }
+    prog.value = 100;
+    prog.hidden = true;
+    $('upload').disabled = false;
+    if (response.status === 401) { route(); return false; }
+    if (response.ok) { flashUploadStatus(`Uploaded “${file.name}”`); refresh(); return true; }
+    error.textContent = response.status === 413 ? 'That file is too large.' : 'Upload failed.';
+    error.hidden = false;
+    return false;
+  } catch (e) {
+    prog.hidden = true;
+    $('upload').disabled = false;
+    error.textContent = 'Upload failed.';
+    error.hidden = false;
+    return false;
+  }
+}
+
+let swController = null;
+
+/// Registers the download service worker once and returns the worker that controls this page, or null
+/// if service workers are unavailable (then an encrypted download can't be offered).
+async function ensureServiceWorker() {
+  if (swController) return swController;
+  if (!('serviceWorker' in navigator)) return null;
+  try {
+    await navigator.serviceWorker.register('/sw.js');
+  } catch (e) {
+    return null;
+  }
+  await navigator.serviceWorker.ready;
+  if (navigator.serviceWorker.controller) { swController = navigator.serviceWorker.controller; return swController; }
+  // A just-installed worker claims the page asynchronously; wait briefly for it to take control.
+  swController = await new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), 3000);
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      clearTimeout(timer);
+      resolve(navigator.serviceWorker.controller);
+    }, { once: true });
+  });
+  return swController;
+}
+
+/// A navigation to the synthetic download URL; the service worker answers it with the attachment.
+function navigateDownload(handle) {
+  const a = el('a', { href: `/__download/${encodeURIComponent(handle)}` });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+/// Encrypted download: fetch the sealed stream, decrypt it chunk by chunk here, and push the plaintext
+/// to the service worker, which saves it to disk. Credit-based (one chunk per "pull"), so a large file
+/// is never held in memory on either side.
+async function secureDownload(share, button) {
+  if (!state.contentKey) { route(); return; }
+  const sw = await ensureServiceWorker();
+  if (!sw) {
+    const error = $('upload-error');
+    error.textContent = 'This browser can’t stream the encrypted download.';
+    error.hidden = false;
+    return;
+  }
+  if (button) button.disabled = true;
+
+  const response = await fetch(`/api/shares/${share.id}/download`);
+  if (response.status === 401) { route(); return; }
+  if (!response.ok) { if (button) button.disabled = false; return; }
+
+  const decoder = new SPCrypto.StreamDecoder(state.contentKey);
+  const reader = response.body.getReader();
+  const plaintext = (async function* () {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      for (const chunk of await decoder.push(value)) yield chunk;
+    }
+    decoder.finish();
+  })();
+
+  const handle = crypto.randomUUID();
+  const channel = new MessageChannel();
+  const port = channel.port1;
+  let keepalive = null;
+  const cleanup = () => {
+    clearInterval(keepalive);
+    port.onmessage = null;
+    port.close();
+    if (button) button.disabled = false;
+  };
+  port.onmessage = async (event) => {
+    const msg = event.data;
+    if (msg.type === 'sp-dl-ack') { navigateDownload(handle); return; }
+    if (msg.type === 'sp-dl-pull') {
+      try {
+        const { value, done } = await plaintext.next();
+        if (done) { port.postMessage({ type: 'sp-dl-end' }); return; }
+        const buf = value.slice().buffer; // a standalone buffer to transfer
+        port.postMessage({ type: 'sp-dl-data', buf }, [buf]);
+      } catch (e) {
+        port.postMessage({ type: 'sp-dl-error', error: String(e) });
+        cleanup();
+      }
+    } else if (msg.type === 'sp-dl-done') {
+      cleanup();
+      refresh(); // the download was logged server-side; reflect the new pickup
+    } else if (msg.type === 'sp-dl-cancel') {
+      try { await reader.cancel(); } catch (e) { /* already done */ }
+      cleanup();
+    }
+  };
+
+  sw.postMessage({
+    type: 'sp-dl-register',
+    handle,
+    size: Number(share.size) || 0,
+    name: share.title || 'download',
+    mime: share.contentType || 'application/octet-stream',
+  }, [channel.port2]);
+  keepalive = setInterval(() => sw.postMessage({ type: 'sp-keepalive' }), 10000);
+}

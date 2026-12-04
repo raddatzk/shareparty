@@ -48,7 +48,8 @@ struct Routes: Sendable {
     private func registerPublic(on router: Router<ServerContext>) {
         router.get("/healthz") { _, _ in "ok" }
 
-        for (path, file) in [("/", "index.html"), ("/app.js", "app.js"), ("/style.css", "style.css")] {
+        for (path, file) in [("/", "index.html"), ("/app.js", "app.js"), ("/style.css", "style.css"),
+                             ("/crypto.js", "crypto.js")] {
             router.get(RouterPath(path)) { _, _ -> Response in
                 guard let asset = web.asset(file) else { throw HTTPError(.notFound) }
                 return Response(
@@ -60,6 +61,16 @@ struct Routes: Sendable {
                     body: .init(byteBuffer: ByteBuffer(bytes: asset.data))
                 )
             }
+        }
+
+        // The download service worker (CONCEPT.md "Content encryption"). Served at the root with
+        // `Service-Worker-Allowed: /` so a script at `/sw.js` may control the whole origin, and
+        // `no-store` so a new app version's worker is picked up.
+        router.get("/sw.js") { _, _ -> Response in
+            guard let asset = web.asset("sw.js") else { throw HTTPError(.notFound) }
+            var headers: HTTPFields = [.contentType: asset.contentType, .cacheControl: "no-store"]
+            headers[.serviceWorkerAllowed] = "/"
+            return Response(status: .ok, headers: headers, body: .init(byteBuffer: ByteBuffer(bytes: asset.data)))
         }
 
         // The page asks this to decide: set up on the Mac, log in, or show the app — and whether

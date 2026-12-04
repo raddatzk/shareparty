@@ -4,6 +4,7 @@ import HTTPTypes
 import Hummingbird
 import HummingbirdCore
 import HummingbirdTLS
+import HummingbirdHTTP2
 import NIOCore
 import NIOSSL
 import SharepartyCore
@@ -152,6 +153,7 @@ extension HTTPField.Name {
     static let referrerPolicy = Self("Referrer-Policy")!
     static let xFilename = Self("X-Filename")!
     static let xEncrypted = Self("X-Encrypted")!
+    static let serviceWorkerAllowed = Self("Service-Worker-Allowed")!
 }
 
 /// Builds and runs the shareparty HTTP server. The app owns one of these and starts/stops it; the
@@ -191,7 +193,10 @@ public struct SharepartyServer: Sendable {
                     .fromPEMBytes(Array(tls.certificatePEM.utf8)).map { .certificate($0) },
                 privateKey: .privateKey(try NIOSSLPrivateKey(bytes: Array(tls.privateKeyPEM.utf8), format: .pem))
             )
-            serverBuilder = try .tls(tlsConfiguration: config)
+            // HTTP/2 over TLS via ALPN (CONCEPT.md "Architecture"): HTTP/1.1 clients still negotiate
+            // down, and h2 lets Chromium stream an encrypted upload body (HTTP/1.1 forbids a streamed
+            // request body there).
+            serverBuilder = try .http2Upgrade(tlsConfiguration: config)
         } else {
             serverBuilder = .http1()
         }

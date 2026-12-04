@@ -125,13 +125,14 @@ It is **transport-only**: the Mac keeps files on disk in the clear, so the popov
 - **Content frame.** AES-256-GCM in 1 MiB chunks. Nonce = random 8-byte message id ‖ big-endian chunk index; the message id is fresh per message, so the long-lived content key never reuses a (key, nonce) pair. Each chunk's AAD binds the message id, the chunk index and a last-chunk flag, so reordering, splicing chunks from another message, and dropping the final chunk all fail to open (a dropped tail reaches EOF before a chunk marked last → truncation error). The exact bytes are pinned by a conformance vector so the Swift and browser implementations provably match.
 - **Crypto choice.** AES-256-GCM + PBKDF2, done with CryptoKit/CommonCrypto on the Mac and `crypto.subtle` in the browser — **no new dependency, no WASM**, so the strict CSP is untouched. Argon2id (as used for the login hash) would need WASM in the browser; the wrap only protects a random 256-bit key, so a stretched PBKDF2 suffices.
 - **Download.** The browser must decrypt before saving, so an encrypted download can no longer be a direct `<a download>` link with range/resume. Instead a Service Worker at `/sw.js` intercepts a synthetic `/__download/<handle>` navigation and answers it with an attachment whose body is a `ReadableStream`; its `pull` asks the page for the next decrypted chunk over a `MessagePort`, one credit at a time, so the browser's write-to-disk speed is the backpressure and nothing buffers the whole file. The service worker never holds a key. This streams to disk in Edge, Safari and Firefox (pattern taken from the sibling *veyq* project's `src/web/src/sw/`). **Range/resume is the one casualty**: an interrupted encrypted download restarts.
+- **Upload.** The sealed frames are produced on the fly and streamed to the Mac, which decrypts them to disk — no size limit and nothing buffered. This needs a streaming fetch request body, which Chromium (Edge) allows only over HTTP/2, so the server speaks HTTP/2 via ALPN (HTTP/1.1 clients still negotiate down). Browsers without request streaming (Safari, Firefox) fall back to sealing the whole file in memory first, capped at 200 MB.
 - **Scope.** Payloads are encrypted; metadata (file names, sizes, timestamps, the login itself) stays visible to the proxy. And the managed device is still the endpoint — this blinds the network proxy, not endpoint monitoring on the laptop itself.
 
 ## Architecture & tech stack
 
 shareparty is a single app without a sandbox. The server and the menu bar run in the same process and use the same service layer.
 
-The browser talks to the server over HTTPS only. The popover and the Share Extension call the service layer directly.
+The browser talks to the server over HTTPS only — HTTP/2 via ALPN, falling back to HTTP/1.1 — so Chromium can stream an encrypted upload body (see "Content encryption"). The popover and the Share Extension call the service layer directly.
 
 | Component | Choice | Why |
 | --- | --- | --- |

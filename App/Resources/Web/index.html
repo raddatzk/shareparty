@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>shareparty</title>
   <link rel="stylesheet" href="/style.css">
+  <script src="/crypto.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -33,6 +34,7 @@
         <label>This device's name <span class="muted small">(optional)</span>
           <input id="device-name" type="text" autocomplete="off" placeholder="e.g. Work laptop">
         </label>
+        <p id="login-hint" class="muted small" hidden>Enter your password again to unlock encrypted content.</p>
         <p id="login-error" class="error" hidden></p>
         <div class="row"><button type="submit">Log in</button></div>
       </form>

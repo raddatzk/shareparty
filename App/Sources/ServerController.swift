@@ -493,7 +493,7 @@ final class ServerController {
             "css": "text/css; charset=utf-8",
         ]
         var assets: [String: WebAsset] = [:]
-        for file in ["index.html", "app.js", "style.css"] {
+        for file in ["index.html", "app.js", "style.css", "crypto.js", "sw.js"] {
             guard let url = Bundle.main.url(forResource: file, withExtension: nil, subdirectory: "Web") else {
                 throw CocoaError(.fileNoSuchFile)
             }
