@@ -62,7 +62,7 @@ On the Mac, shareparty lives only in the menu bar. Other devices see a single we
 
 Clicking the icon opens an `NSPopover` with SwiftUI content in the Liquid Glass style (`glassEffect`, `GlassEffectContainer`, system materials instead of custom colors).
 
-- **Header:** Server address (`https://<name>.local:8443`) with a copy button and QR code, server on/off toggle.
+- **Header:** Server address (`https://<name>.local:<port>`) with a copy button and QR code, server on/off toggle.
 - **Inbox:** New uploads at the top, draggable out of the popover, plus "Reveal in Finder" and "Open".
 - **Text:** A field to share text, a "Share clipboard" button.
 - **Activity log:** Compact list; swipe or context menu to withdraw.
@@ -87,11 +87,13 @@ A single page, optimized for Edge and Chrome on Windows:
 
 The spike showed that the hardest part is not the app but whether the two devices can reach each other at all. So the setup walks the user through that check instead of assuming the LAN works:
 
-1. **Start the server and show the addresses.** The popover lists every address the Mac is reachable on (`https://<name>.local:8443` and each LAN IP), with a QR code.
+1. **Start the server and show the addresses.** The popover lists every address the Mac is reachable on (`https://<name>.local:<port>` and each LAN IP), with a QR code.
 2. **Test from the other device.** The user opens one of those addresses in the browser on the other device. A short, content-free reachability check (just "you reached the Mac", no shares involved) confirms the path, and the activity shows the hit.
 3. **If the LAN path fails, offer the internet path.** When the other device cannot reach the Mac on the LAN — typical behind a forced corporate VPN with no local-network access — the app suggests the optional internet path (see below) and walks through enabling it, then asks the user to test the public URL on the other device the same way.
 
 This turns the biggest risk into a guided, early check: the user finds out in the first minute whether the LAN works, and gets a concrete fallback if it does not, rather than a dead end.
+
+> **Deviation from the early sketch (port):** the server no longer binds a fixed `8443`. On first launch it draws a random port from the IANA dynamic range (49152–65535) and stores it in `UserDefaults`, then reuses it on every later launch. This keeps the URL stable enough to bookmark on the other device while avoiding a clash with the spike or any other service already on a well-known port. The port stays visible in the popover address and (later) settings.
 
 ### Reachability and the internet path
 
@@ -196,7 +198,8 @@ So pairing replaces the password login, not TLS. Without TLS, a pairing code wou
 
 ### Login and session
 
-- One user. The password is hashed with Argon2id and the hash is stored in the Keychain. Parameters are at least the OWASP recommendation (19 MiB memory, 2 iterations, parallelism 1), and can be higher on the Mac.
+- One user. The password is hashed with Argon2id (libsodium `crypto_pwhash`) and the hash is stored in the Keychain. Parameters are at least the OWASP recommendation (19 MiB memory, 2 iterations, parallelism 1), and can be higher on the Mac.
+- First run: the Mac owner sets the password in the popover (a setup card, shown automatically on launch). Nothing is served until it is set — `/api/me` reports `needsSetup` and the web UI shows a "not ready yet" notice.
 - Per-IP rate limit with increasing delays after failed attempts.
 - Session cookie `__Host-sp_session` with `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`.
 - All state-changing requests also check the `Origin` header (CSRF).
@@ -223,7 +226,7 @@ Three stages. v0.1 is already useful day to day: text and uploads from the Windo
 
 - [ ] Xcode project (macOS 27), app without a Dock icon (`LSUIElement`), basic status item with popover
 - [ ] Create a local CA and server certificate, keys in the Keychain, HTTPS server starts with the app
-- [ ] Login for one user (Argon2id), session cookie, rate limit, device name on first login
+- [x] Login for one user (Argon2id), session cookie, rate limit, device name on first login
 - [ ] Share and copy text, in the browser and the popover
 - [ ] Upload from the browser into the inbox folder, streamed, with progress
 - [ ] Activity log with live updates (SSE) and withdraw
@@ -265,10 +268,10 @@ The biggest risk isn't the technology but the environment: the corporate network
 - [ ] Test: can the CA certificate be imported into the user store on the HP laptop?
 - [ ] How long are texts and uploads kept (forever, expiry date, cleanup after X days)?
 - [ ] Upload size limit and location of the inbox folder
-- [ ] Argon2id library: Swift-Sodium (libsodium) or the reference implementation as an SPM target?
-- [ ] HTTP server: Hummingbird 2 or FlyingFox (see Architecture)
+- [x] Argon2id library: **Swift-Sodium (libsodium)**. Argon2Swift was dropped — it compiles x86 SSE2 code (`opt.c`) that fails to build on arm64; libsodium builds cleanly from source and is notarization-friendly.
+- [x] HTTP server: **Hummingbird 2** (see Architecture).
 - [ ] Should withdrawing an upload delete the file by default?
-- [ ] Pick the bundle ID and App Group name
+- [x] Bundle ID `me.raddatz.shareparty`, App Group `group.me.raddatz.shareparty`, team `MDQY93XVHF` (sshvault prefix).
 
 ## Notes for building with Claude Code
 

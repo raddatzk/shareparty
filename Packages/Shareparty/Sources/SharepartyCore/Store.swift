@@ -1,5 +1,12 @@
+import Crypto
 import Foundation
 import GRDB
+
+/// A freshly minted session: the raw token goes into the cookie once, only its hash is stored.
+public struct SessionToken: Sendable {
+    public let value: String
+    public let deviceId: UUID
+}
 
 /// The store: SQLite via GRDB, wrapped in an actor so the app, the server and the share extension
 /// all go through the same serialized service layer (CONCEPT.md "Architecture"). Schema changes are
@@ -135,5 +142,85 @@ public actor Store {
 
     public func share(_ id: UUID) throws -> Share? {
         try dbQueue.read { db in try Share.fetchOne(db, key: id) }
+    }
+
+    // MARK: - Sessions (CONCEPT.md "Login and session")
+
+    /// Creates a session for the device with this name (a browser), returning the raw token. Only
+    /// the token's SHA-256 is stored; the raw value is shown once, in the cookie.
+    public func createSession(deviceName: String, ttl: TimeInterval = 30 * 86400) throws -> SessionToken {
+        try dbQueue.write { db in
+            let device = try Self.ensureBrowserDevice(db, name: deviceName)
+            let token = Self.randomToken()
+            let now = Date()
+            try db.execute(
+                sql: "INSERT INTO session (tokenHash, deviceId, createdAt, expiresAt, lastUsedAt) VALUES (?, ?, ?, ?, ?)",
+                arguments: [Self.hash(token), device.id, now, now.addingTimeInterval(ttl), now]
+            )
+            return SessionToken(value: token, deviceId: device.id)
+        }
+    }
+
+    /// Validates a token and, if valid, slides the expiry forward and returns the device id.
+    public func validateSession(_ token: String, ttl: TimeInterval = 30 * 86400) throws -> UUID? {
+        try dbQueue.write { db in
+            let hash = Self.hash(token)
+            guard let row = try Row.fetchOne(
+                db, sql: "SELECT deviceId, expiresAt FROM session WHERE tokenHash = ?", arguments: [hash])
+            else { return nil }
+            let expiresAt: Date = row["expiresAt"]
+            let deviceId: UUID = row["deviceId"]
+            let now = Date()
+            if expiresAt < now {
+                try db.execute(sql: "DELETE FROM session WHERE tokenHash = ?", arguments: [hash])
+                return nil
+            }
+            try db.execute(sql: "UPDATE session SET lastUsedAt = ?, expiresAt = ? WHERE tokenHash = ?",
+                           arguments: [now, now.addingTimeInterval(ttl), hash])
+            try db.execute(sql: "UPDATE device SET lastSeen = ? WHERE id = ?", arguments: [now, deviceId])
+            return deviceId
+        }
+    }
+
+    public func deleteSession(_ token: String) throws {
+        try dbQueue.write { db in
+            try db.execute(sql: "DELETE FROM session WHERE tokenHash = ?", arguments: [Self.hash(token)])
+        }
+    }
+
+    /// Ends every session (CONCEPT.md: changing the password and "Sign out everywhere").
+    public func deleteAllSessions() throws {
+        try dbQueue.write { db in try db.execute(sql: "DELETE FROM session") }
+    }
+
+    public func sessionCount() throws -> Int {
+        try dbQueue.read { db in try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM session") ?? 0 }
+    }
+
+    private static func ensureBrowserDevice(_ db: Database, name: String) throws -> Device {
+        if let existing = try Device
+            .filter(Column("kind") == DeviceKind.browser.rawValue && Column("name") == name)
+            .fetchOne(db) {
+            try db.execute(sql: "UPDATE device SET lastSeen = ? WHERE id = ?", arguments: [Date(), existing.id])
+            return existing
+        }
+        var device = Device(name: name, kind: .browser)
+        try device.insert(db)
+        return device
+    }
+
+    /// 256 bits of randomness, URL-safe base64 without padding.
+    private static func randomToken() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        var rng = SystemRandomNumberGenerator()
+        for i in bytes.indices { bytes[i] = UInt8.random(in: 0...255, using: &rng) }
+        return Data(bytes).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    private static func hash(_ token: String) -> Data {
+        Data(SHA256.hash(data: Data(token.utf8)))
     }
 }

@@ -13,10 +13,13 @@ import SharepartyCore
 public struct ServerContext: RequestContext, RemoteAddressRequestContext {
     public var coreContext: CoreRequestContextStorage
     public let remoteAddress: SocketAddress?
+    /// Set by `AuthResolverMiddleware` from the session cookie; nil means not signed in.
+    public var authDeviceId: UUID?
 
     public init(source: ApplicationRequestContextSource) {
         self.coreContext = .init(source: source)
         self.remoteAddress = source.channel.remoteAddress
+        self.authDeviceId = nil
     }
 
     public var clientIP: String { remoteAddress?.ipAddress ?? "?" }
@@ -81,18 +84,24 @@ extension HTTPField.Name {
 public struct SharepartyServer: Sendable {
     let store: Store
     let web: WebProvider
+    let credentials: Credentials
     let configuration: ServerConfiguration
 
-    public init(store: Store, web: WebProvider, configuration: ServerConfiguration) {
+    public init(store: Store, web: WebProvider, credentials: Credentials,
+                configuration: ServerConfiguration) {
         self.store = store
         self.web = web
+        self.credentials = credentials
         self.configuration = configuration
     }
 
     public func router() -> Router<ServerContext> {
         let router = Router(context: ServerContext.self)
         router.add(middleware: SecurityHeadersMiddleware())
-        Routes(store: store, web: web).register(on: router)
+        router.add(middleware: CSRFMiddleware())
+        router.add(middleware: AuthResolverMiddleware(store: store))
+        Routes(store: store, web: web, credentials: credentials, rateLimiter: LoginRateLimiter())
+            .register(on: router)
         return router
     }
 

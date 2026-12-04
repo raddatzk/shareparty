@@ -8,9 +8,11 @@ Menu bar app for macOS 27: the Mac hosts an HTTPS server with a web UI, so other
 
 ## Status
 
-Scaffold in place. The spike ([spike/](spike/), [spike/SPIKE.md](spike/SPIKE.md)) proved the risks; the real app is now a Swift package plus an XcodeGen app target that build and test. Feature work follows the v0.1 roadmap in CONCEPT.md (login, upload/download, SSE, withdraw, release pipeline). The release pipeline (`scripts/`, `packaging/`, `.github/workflows/`) is not set up yet — model it on `../sshvault`.
+Scaffold in place and login shipped. The spike ([spike/](spike/), [spike/SPIKE.md](spike/SPIKE.md)) proved the risks; the real app is a Swift package plus an XcodeGen app target that build and test. Login + first-run setup is done: Argon2id (Swift-Sodium) password in the Keychain, `__Host-sp_session` cookie, per-IP rate limit, Origin/CSRF check, a first-run setup card in the popover, and a web login/gating flow. Remaining v0.1: upload/download, SSE, withdraw, release pipeline. The release pipeline (`scripts/`, `packaging/`, `.github/workflows/`) is not set up yet — model it on `../sshvault`.
 
-Scaffold TODOs already in the code: the local CA is generated fresh each launch instead of living in the Keychain (browser warning cert changes between launches); the server certificate is not reissued on IP changes; there is no login yet; drag-and-drop onto the status item and the inbox are v0.2.
+Scaffold TODOs already in the code: the local CA is generated fresh each launch instead of living in the Keychain (browser warning cert changes between launches); the server certificate is not reissued on IP changes; drag-and-drop onto the status item and the inbox are v0.2.
+
+The server port is chosen randomly on first launch (IANA dynamic range) and persisted in `UserDefaults` — no longer the fixed `8443`. The spike still uses `8443`, so there is no longer a clash between the app and a running spike.
 
 ## Layout
 
@@ -51,7 +53,7 @@ make run                      # build and launch the menu bar app
 cd spike && swift run SpikeServer    # the throwaway spike: https://<host>.local:8443
 ```
 
-- The app's server binds `0.0.0.0:8443`. If a spike instance is still running there, the app's server cannot bind and `ServerController` reports `.failed` — stop the other process first.
+- The app's server binds `0.0.0.0` on a port chosen once at first launch (persisted in `UserDefaults`, key `serverPort`); the spike stays on `8443`. If the chosen port is already taken, `ServerController` reports `.failed` — stop the other process first. To reset the app's port, remove the `serverPort` default.
 - min macOS is 26.0 (Liquid Glass / Tahoe), one below the concept's "macOS 27", so the app also runs on Tahoe; revisit if a 27-only API is needed.
 - Shell pitfalls: `cp` may be aliased to `cp -i` (in scripts use `/bin/cp -f`); `rm` on variables only with `"${VAR:?}"`.
 - The spike's CA is not trusted by the Claude browser pane; check the page there with `swift run SpikeServer --plain` (HTTP on 127.0.0.1 only).

@@ -27,6 +27,13 @@ final class StatusItemController {
         popover.contentViewController = NSHostingController(rootView: PopoverView(server: server))
     }
 
+    /// Opens the popover programmatically, e.g. on first launch so the setup card is visible.
+    func showPopover() {
+        guard let button = statusItem.button, !popover.isShown else { return }
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
+    }
+
     @objc private func togglePopover() {
         guard let button = statusItem.button else { return }
         if popover.isShown {

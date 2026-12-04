@@ -2,14 +2,22 @@ import Foundation
 import Hummingbird
 import SharepartyCore
 
-// The HTTP API from CONCEPT.md "Endpoints". Scaffold: the read side (static page, activity log) and
-// sharing text are wired up; login, upload, download, copy events, withdraw and SSE follow in v0.1.
-
+// The HTTP API from CONCEPT.md "Endpoints". Public: the static page, /healthz, /api/me, /api/login,
+// /api/logout. Everything else requires a valid session. Upload, download, copy events, withdraw and
+// SSE follow in the rest of v0.1.
 struct Routes: Sendable {
     let store: Store
     let web: WebProvider
+    let credentials: Credentials
+    let rateLimiter: LoginRateLimiter
 
     func register(on router: Router<ServerContext>) {
+        registerPublic(on: router)
+        registerAuth(on: router)
+        registerProtected(on: router)
+    }
+
+    private func registerPublic(on router: Router<ServerContext>) {
         router.get("/healthz") { _, _ in "ok" }
 
         for (path, file) in [("/", "index.html"), ("/app.js", "app.js"), ("/style.css", "style.css")] {
@@ -23,15 +31,55 @@ struct Routes: Sendable {
             }
         }
 
-        router.get("/api/shares") { _, _ -> [APILogEntry] in
+        // The page asks this to decide: set up on the Mac, log in, or show the app.
+        router.get("/api/me") { _, context -> MeResponse in
+            MeResponse(authenticated: context.authDeviceId != nil,
+                       needsSetup: !(try credentials.hasPassword()))
+        }
+    }
+
+    private func registerAuth(on router: Router<ServerContext>) {
+        router.post("/api/login") { request, context -> EditedResponse<MeResponse> in
+            let ip = context.clientIP
+            if let wait = await rateLimiter.retryAfter(ip) {
+                throw HTTPError(.tooManyRequests, message: "try again in \(wait) s")
+            }
+            let body = try await request.decode(as: LoginRequest.self, context: context)
+            guard try credentials.verify(body.password) else {
+                await rateLimiter.recordFailure(ip)
+                throw HTTPError(.unauthorized, message: "wrong password")
+            }
+            await rateLimiter.recordSuccess(ip)
+            let name = body.deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let session = try await store.createSession(deviceName: name.isEmpty ? "browser" : name)
+            var response = EditedResponse(response: MeResponse(authenticated: true, needsSetup: false))
+            response.setCookie(SessionCookie.set(session.value))
+            return response
+        }
+
+        router.post("/api/logout") { request, _ -> EditedResponse<MeResponse> in
+            if let token = request.cookies[SessionCookie.name]?.value, !token.isEmpty {
+                try await store.deleteSession(token)
+            }
+            var response = EditedResponse(response: MeResponse(
+                authenticated: false, needsSetup: !(try credentials.hasPassword())))
+            response.setCookie(SessionCookie.clear())
+            return response
+        }
+    }
+
+    private func registerProtected(on router: Router<ServerContext>) {
+        let protected = router.group("").add(middleware: RequireAuthMiddleware())
+
+        protected.get("/api/shares") { _, _ -> [APILogEntry] in
             try await store.log().map(APILogEntry.init)
         }
 
-        router.post("/api/shares/text") { request, context -> EditedResponse<APILogEntry> in
+        protected.post("/api/shares/text") { request, context -> EditedResponse<APILogEntry> in
             let body = try await request.decode(as: TextShareRequest.self, context: context)
             let text = body.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { throw HTTPError(.badRequest) }
-            let share = try await store.shareText(text)
+            let share = try await store.shareText(text, from: context.authDeviceId)
             let entry = try await store.log().first { $0.share.id == share.id }
                 ?? LogEntry(share: share, events: [])
             return .init(status: .created, response: APILogEntry(entry))
@@ -40,6 +88,16 @@ struct Routes: Sendable {
 }
 
 // MARK: - DTOs
+
+struct LoginRequest: Decodable {
+    let password: String
+    let deviceName: String
+}
+
+struct MeResponse: ResponseCodable {
+    let authenticated: Bool
+    let needsSetup: Bool
+}
 
 struct TextShareRequest: Decodable {
     let text: String

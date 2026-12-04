@@ -18,7 +18,9 @@ struct PopoverView: View {
                     .textSelection(.enabled)
             }
 
-            if server.isRunning {
+            if server.needsSetup {
+                SetupCard(server: server)
+            } else if server.isRunning {
                 addressSection
                 shareSection
             }
@@ -41,12 +43,14 @@ struct PopoverView: View {
             Label("shareparty", systemImage: "square.and.arrow.up")
                 .font(.headline)
             Spacer()
-            Toggle(isOn: Binding(get: { server.isRunning || server.state == .starting },
-                                 set: { _ in server.toggle() })) {
-                Text(statusText).font(.caption).foregroundStyle(.secondary)
+            if !server.needsSetup {
+                Toggle(isOn: Binding(get: { server.isRunning || server.state == .starting },
+                                     set: { _ in server.toggle() })) {
+                    Text(statusText).font(.caption).foregroundStyle(.secondary)
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
             }
-            .toggleStyle(.switch)
-            .controlSize(.small)
         }
     }
 
@@ -111,5 +115,50 @@ struct PopoverView: View {
     private func send() {
         server.shareText(draft)
         draft = ""
+    }
+}
+
+/// First-run card (CONCEPT.md "Login and session"): the Mac owner sets the one password that remote
+/// browsers log in with. Nothing is served until it is set.
+private struct SetupCard: View {
+    let server: ServerController
+    @State private var password = ""
+    @State private var confirm = ""
+    @State private var error: String?
+
+    private var canSave: Bool {
+        password.count >= 8 && password == confirm
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Set a password")
+                .font(.subheadline).fontWeight(.semibold)
+            Text("Other devices enter this password in the browser to connect. Keep it only on devices you trust.")
+                .font(.caption).foregroundStyle(.secondary)
+            SecureField("Password (at least 8 characters)", text: $password)
+                .textFieldStyle(.roundedBorder)
+            SecureField("Repeat password", text: $confirm)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(save)
+            if let error {
+                Text(error).font(.caption).foregroundStyle(.red)
+            }
+            Button("Save and start", action: save)
+                .keyboardShortcut(.defaultAction)
+                .disabled(!canSave)
+        }
+    }
+
+    private func save() {
+        guard canSave else { return }
+        do {
+            try server.completeSetup(password: password)
+            password = ""
+            confirm = ""
+            error = nil
+        } catch {
+            self.error = "Could not save the password: \(error.localizedDescription)"
+        }
     }
 }

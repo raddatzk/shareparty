@@ -42,8 +42,38 @@ h2 { margin: 0 0 10px; font-size: 16px; }
 
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
+.error { color: #d7263d; margin: 8px 0 0; font-size: 13px; }
 
 .row { display: flex; gap: 8px; margin-top: 8px; }
+
+.head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+
+form label {
+  display: block;
+  margin: 10px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+input[type="password"],
+input[type="text"] {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+
+button.link {
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 13px;
+}
 
 button {
   padding: 7px 14px;

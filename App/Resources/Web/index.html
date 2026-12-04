@@ -10,17 +10,49 @@
 <body>
   <main>
     <h1>shareparty</h1>
-    <p class="muted">Share text with this Mac. File upload, download and the live activity log follow in v0.1.</p>
 
-    <section class="card">
-      <h2>Share text</h2>
-      <textarea id="text" rows="3" placeholder="Some text for the Mac"></textarea>
-      <div class="row"><button id="share">Share</button></div>
+    <!-- Shown while we ask /api/me which state to render. -->
+    <section id="loading" class="card" hidden>
+      <p class="muted">Connecting…</p>
     </section>
 
-    <section class="card">
-      <h2>Activity</h2>
-      <div id="log" class="list"></div>
+    <!-- The Mac owner has not set a password yet. -->
+    <section id="setup-needed" class="card" hidden>
+      <h2>Not ready yet</h2>
+      <p class="muted">The owner of this Mac still has to set a password in the shareparty menu bar app. Try again once that is done.</p>
+      <div class="row"><button id="retry">Try again</button></div>
+    </section>
+
+    <!-- Login. -->
+    <section id="login" class="card" hidden>
+      <h2>Log in</h2>
+      <form id="login-form">
+        <label>Password
+          <input id="password" type="password" autocomplete="current-password" required>
+        </label>
+        <label>This device's name <span class="muted small">(optional)</span>
+          <input id="device-name" type="text" autocomplete="off" placeholder="e.g. Work laptop">
+        </label>
+        <p id="login-error" class="error" hidden></p>
+        <div class="row"><button type="submit">Log in</button></div>
+      </form>
+    </section>
+
+    <!-- The app, once logged in. -->
+    <section id="app" hidden>
+      <section class="card">
+        <div class="head">
+          <h2>Share text</h2>
+          <button id="logout" class="link">Log out</button>
+        </div>
+        <textarea id="text" rows="3" placeholder="Some text for the Mac"></textarea>
+        <div class="row"><button id="share">Share</button></div>
+      </section>
+
+      <section class="card">
+        <h2>Activity</h2>
+        <div id="log" class="list"></div>
+      </section>
     </section>
   </main>
 </body>

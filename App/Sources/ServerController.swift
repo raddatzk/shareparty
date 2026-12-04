@@ -4,12 +4,13 @@ import Observation
 import SharepartyCore
 import SharepartyServer
 
-/// Owns the embedded HTTP server and the store, and exposes their state to the SwiftUI popover.
-/// The server runs in-process and shares the service layer with the UI (CONCEPT.md "Architecture").
+/// Owns the embedded HTTP server, the store and the login credentials, and exposes their state to the
+/// SwiftUI popover. The server runs in-process and shares the service layer with the UI
+/// (CONCEPT.md "Architecture").
 ///
 /// Scaffold limitations (TODO for v0.1): the local CA is generated fresh on each launch instead of
 /// living in the Keychain, so the browser warning's certificate changes between launches; the server
-/// certificate is not reissued when the LAN IPs change while running; there is no login yet.
+/// certificate is not reissued when the LAN IPs change while running.
 @MainActor
 @Observable
 final class ServerController {
@@ -24,11 +25,23 @@ final class ServerController {
     private(set) var addresses: [String] = []
     private(set) var fingerprint: String = ""
     private(set) var recentTexts: [String] = []
+    /// True until the Mac owner has set the password that remote browsers log in with.
+    private(set) var needsSetup: Bool
 
-    let port = 8443
+    /// The HTTPS port. Chosen once at first launch and kept (CONCEPT.md "Setup and reachability"): a
+    /// fixed well-known port would clash with the spike and other services, but the URL still has to
+    /// stay stable so it can be typed or bookmarked on the other device — so it is random, then saved.
+    let port: Int
 
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var store: Store?
+    @ObservationIgnored private let credentials: Credentials
+
+    init() {
+        self.credentials = Credentials(store: KeychainSecretStore())
+        self.needsSetup = ((try? credentials.hasPassword()) ?? false) == false
+        self.port = Self.persistentPort()
+    }
 
     var isRunning: Bool { state == .running }
 
@@ -39,8 +52,15 @@ final class ServerController {
         }
     }
 
+    /// Sets the password remote browsers use, then starts the server. Called from the first-run card.
+    func completeSetup(password: String) throws {
+        try credentials.setPassword(password)
+        needsSetup = false
+        start()
+    }
+
     func start() {
-        guard task == nil else { return }
+        guard task == nil, !needsSetup else { return }
         state = .starting
         do {
             let support = try Self.applicationSupportDirectory()
@@ -56,6 +76,7 @@ final class ServerController {
             let server = SharepartyServer(
                 store: store,
                 web: try Self.bundleWeb(),
+                credentials: credentials,
                 configuration: .init(port: port, tls: identity)
             )
 
@@ -112,6 +133,18 @@ final class ServerController {
         let dir = base.appending(path: "shareparty")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
+    }
+
+    /// The port is drawn once from the IANA dynamic range and stored in `UserDefaults`, so every later
+    /// launch serves the same URL.
+    private static func persistentPort() -> Int {
+        let key = "serverPort"
+        let defaults = UserDefaults.standard
+        let stored = defaults.integer(forKey: key)
+        if (1024...65535).contains(stored) { return stored }
+        let chosen = Int.random(in: 49152...65535)
+        defaults.set(chosen, forKey: key)
+        return chosen
     }
 
     /// The single-page web UI from the bundle's `Web/` folder.

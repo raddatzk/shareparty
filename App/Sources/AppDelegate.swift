@@ -7,7 +7,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = StatusItemController(server: server)
-        server.start()
+        if server.needsSetup {
+            statusItem?.showPopover()
+        } else {
+            server.start()
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

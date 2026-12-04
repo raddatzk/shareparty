@@ -18,6 +18,9 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-certificates.git", from: "1.21.0"),
         .package(url: "https://github.com/apple/swift-crypto.git", "3.0.0"..<"5.0.0"),
         .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.0.0"),
+        // libsodium for Argon2id password hashing (CONCEPT.md "Login and session"); compiled from
+        // source, so no system dependency and notarization-friendly.
+        .package(url: "https://github.com/jedisct1/swift-sodium.git", from: "0.9.1"),
     ],
     targets: [
         .target(
@@ -26,6 +29,7 @@ let package = Package(
                 .product(name: "X509", package: "swift-certificates"),
                 .product(name: "Crypto", package: "swift-crypto"),
                 .product(name: "GRDB", package: "GRDB.swift"),
+                .product(name: "Sodium", package: "swift-sodium"),
             ]
         ),
         .target(
