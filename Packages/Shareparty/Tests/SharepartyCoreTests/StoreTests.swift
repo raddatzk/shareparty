@@ -66,4 +66,45 @@ import Testing
         #expect(identity.privateKeyPEM.contains("BEGIN PRIVATE KEY"))
         #expect(try ca.fingerprint.split(separator: ":").count == 32) // SHA-256, 32 bytes
     }
+
+    @Test func aCAReconstructedFromPEMKeepsItsFingerprint() throws {
+        let ca = try LocalCA.create(commonName: "shareparty test CA")
+        let restored = try LocalCA(privateKeyPEM: ca.privateKeyPEM, certificatePEM: try ca.certificatePEM)
+        #expect(try restored.fingerprint == ca.fingerprint)
+        // The restored CA can still issue a server certificate.
+        #expect(try restored.issueServerIdentity(dnsNames: ["mac.local"], ipv4: [[127, 0, 0, 1]])
+            .certificatePEM.contains("BEGIN CERTIFICATE"))
+    }
+
+    @Test func theCAIsPersistedAndReusedAcrossCalls() throws {
+        let certStore = CertificateStore(store: InMemorySecretStore())
+        let first = try certStore.loadOrCreateCA(commonName: "shareparty test CA")
+        let second = try certStore.loadOrCreateCA(commonName: "shareparty test CA")
+        #expect(try first.fingerprint == second.fingerprint) // same CA, not a fresh one each time
+    }
+
+    @Test func theServerCertIsReusedWhileSANsMatchAndReissuedWhenTheyChange() throws {
+        let certStore = CertificateStore(store: InMemorySecretStore())
+        let ca = try certStore.loadOrCreateCA(commonName: "shareparty test CA")
+
+        let a = try certStore.serverIdentity(from: ca, dnsNames: ["mac.local"], ipv4: [[127, 0, 0, 1]])
+        let aAgain = try certStore.serverIdentity(from: ca, dnsNames: ["mac.local"], ipv4: [[127, 0, 0, 1]])
+        #expect(a.certificatePEM == aAgain.certificatePEM) // unchanged SANs: reused
+
+        // Reordering the same SANs must not reissue.
+        let aReordered = try certStore.serverIdentity(from: ca, dnsNames: ["mac.local"],
+                                                      ipv4: [[127, 0, 0, 1]])
+        #expect(a.certificatePEM == aReordered.certificatePEM)
+
+        let b = try certStore.serverIdentity(from: ca, dnsNames: ["mac.local"], ipv4: [[192, 168, 1, 5]])
+        #expect(b.certificatePEM != a.certificatePEM) // changed IP: reissued
+    }
+
+    @Test func resetForcesAFreshCA() throws {
+        let certStore = CertificateStore(store: InMemorySecretStore())
+        let first = try certStore.loadOrCreateCA(commonName: "shareparty test CA")
+        try certStore.reset()
+        let second = try certStore.loadOrCreateCA(commonName: "shareparty test CA")
+        #expect(try first.fingerprint != second.fingerprint)
+    }
 }

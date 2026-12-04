@@ -4,12 +4,18 @@ import SwiftASN1
 import X509
 
 // Local CA (P-256) and a server certificate issued by it (CONCEPT.md "TLS with a local CA").
-// Scaffold: this mirrors the spike; the private keys still need to move into the Keychain, and the
-// server certificate must be reissued when the LAN IPs change while the CA stays.
+// The CA and the server identity are persisted via `CertificateStore`, so the same CA (hence the
+// same fingerprint) survives relaunches and the server certificate is only reissued when the SANs
+// (the LAN IPs) change.
 
 public struct ServerIdentity: Sendable {
     public let certificatePEM: String
     public let privateKeyPEM: String
+
+    public init(certificatePEM: String, privateKeyPEM: String) {
+        self.certificatePEM = certificatePEM
+        self.privateKeyPEM = privateKeyPEM
+    }
 }
 
 public struct LocalCA: Sendable {
@@ -21,9 +27,17 @@ public struct LocalCA: Sendable {
         self.certificate = certificate
     }
 
+    /// Reconstructs a CA from its stored PEM key and certificate.
+    public init(privateKeyPEM: String, certificatePEM: String) throws {
+        self.key = try P256.Signing.PrivateKey(pemRepresentation: privateKeyPEM)
+        self.certificate = try Certificate(pemEncoded: certificatePEM)
+    }
+
     public var certificatePEM: String {
         get throws { try certificate.serializeAsPEM().pemString }
     }
+
+    public var privateKeyPEM: String { key.pemRepresentation }
 
     public var der: [UInt8] {
         get throws {

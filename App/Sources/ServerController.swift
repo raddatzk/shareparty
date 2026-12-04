@@ -8,9 +8,9 @@ import SharepartyServer
 /// SwiftUI popover. The server runs in-process and shares the service layer with the UI
 /// (CONCEPT.md "Architecture").
 ///
-/// Scaffold limitations (TODO for v0.1): the local CA is generated fresh on each launch instead of
-/// living in the Keychain, so the browser warning's certificate changes between launches; the server
-/// certificate is not reissued when the LAN IPs change while running.
+/// The CA and server certificate are persisted in the Keychain (`CertificateStore`): the CA stays the
+/// same across launches (stable fingerprint), and the server certificate is reissued only when the
+/// LAN IPs change — checked at start, not live while the server is already running.
 @MainActor
 @Observable
 final class ServerController {
@@ -77,9 +77,11 @@ final class ServerController {
             let store = try Store(url: support.appending(path: "shareparty.sqlite"),
                                   macDeviceName: Host.localName)
             let interfaces = Host.ipv4Interfaces().filter { !$0.isTunnel }
-            let ca = try LocalCA.create(commonName: "shareparty CA (\(Host.localName))")
+            let certStore = CertificateStore(store: KeychainSecretStore())
+            let ca = try certStore.loadOrCreateCA(commonName: "shareparty CA (\(Host.localName))")
             let dnsNames = ["\(Host.localName).local", "localhost"]
-            let identity = try ca.issueServerIdentity(
+            let identity = try certStore.serverIdentity(
+                from: ca,
                 dnsNames: dnsNames,
                 ipv4: interfaces.map(\.bytes) + [[127, 0, 0, 1]]
             )

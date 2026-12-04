@@ -224,10 +224,10 @@ Three stages. v0.1 is already useful day to day: text and uploads from the Windo
 
 ### v0.1 – Server, web UI, log
 
-- [ ] Xcode project (macOS 27), app without a Dock icon (`LSUIElement`), basic status item with popover
-- [ ] Create a local CA and server certificate, keys in the Keychain, HTTPS server starts with the app
+- [x] Xcode project (macOS 27), app without a Dock icon (`LSUIElement`), basic status item with popover
+- [x] Create a local CA and server certificate, keys in the Keychain, HTTPS server starts with the app — CA and leaf persisted via `CertificateStore`; the CA stays stable across launches, the leaf is reissued when the SANs (LAN IPs) change. Live reissue while running (on IP change without a restart) is still open.
 - [x] Login for one user (Argon2id), session cookie, rate limit, device name on first login
-- [ ] Share and copy text, in the browser and the popover
+- [x] Share and copy text, in the browser and the popover
 - [x] Upload from the browser into the inbox folder, streamed, with progress
 - [x] Activity log with live updates (SSE) and withdraw
 - [ ] Release pipeline: GitHub Actions builds, signs and notarizes, and updates the cask in the Homebrew tap
@@ -237,7 +237,7 @@ Three stages. v0.1 is already useful day to day: text and uploads from the Windo
 
 - [ ] Dropping onto the menu bar icon creates a file reference (bookmark)
 - [ ] Share Extension: entry in the Share menu, hand-off to the app via App Group
-- [~] Download in the browser, streamed — basic whole-file download landed in v0.1 (`GET /api/shares/:id/download`, `Content-Disposition: attachment`, served only by share id, `downloaded` event logged). Still open for v0.2: **HTTP range support for resuming** — advertise `Accept-Ranges: bytes`, parse the `Range` request header, answer with `206 Partial Content` + `Content-Range` and seek to the requested offset, handle `If-Range` and unsatisfiable ranges (`416`). Also conditional requests (`ETag`/`Last-Modified`) and returning `410 Gone` for a withdrawn upload instead of `404`. Simplest path: switch to Hummingbird's `FileIO`/file middleware, which already does ranges and conditionals.
+- [x] Download in the browser, streamed, with range support for resuming — landed early (v0.1). `GET /api/shares/:id/download`, served only by share id, always `Content-Disposition: attachment`, `downloaded` event logged. Full range support: `Accept-Ranges: bytes`, single `Range` requests answered with `206 Partial Content` + `Content-Range` (seek + stream the slice), suffix and open-ended ranges, `416` with `bytes */size` for unsatisfiable ranges, `If-Range`, conditional GET via `ETag`/`Last-Modified` (`304`), and `410 Gone` for a withdrawn upload. Multi-range (`bytes=a-b,c-d`) is intentionally not supported — such a header is ignored and the whole file is returned.
 - [ ] Popover: inbox with drag-out, Reveal in Finder, badge for new items
 - [ ] Launch at login, settings window
 - [ ] **Done when:** a file shared by drop or the Share menu can be downloaded on Windows; after withdrawing it, the same link returns 410
