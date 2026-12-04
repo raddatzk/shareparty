@@ -15,6 +15,8 @@ import SharepartyCore
         let web = InMemoryWebProvider([
             "index.html": WebAsset(data: Array("<!doctype html><title>shareparty</title>".utf8),
                                    contentType: "text/html"),
+            "app.js": WebAsset(data: Array("'use strict';".utf8), contentType: "text/javascript"),
+            "style.css": WebAsset(data: Array(":root{}".utf8), contentType: "text/css"),
         ])
         let uploads = Uploads(directory: uploadsDir ?? Self.uniqueUploadsDir(), maxBytes: maxUploadBytes)
         return SharepartyServer(store: store, web: web, credentials: credentials,
@@ -79,6 +81,19 @@ import SharepartyCore
                 #expect(response.status == .ok)
                 #expect(response.headers[.contentSecurityPolicy]?.contains("default-src 'self'") == true)
                 #expect(response.headers[.init("X-Content-Type-Options")!] == "nosniff")
+            }
+        }
+    }
+
+    @Test func staticAssetsAreNotCached() async throws {
+        // The assets are embedded and change with an app update; a stale cached app.js must not linger.
+        let app = Application(router: try setup().router())
+        try await app.test(.router) { client in
+            for path in ["/", "/app.js", "/style.css"] {
+                try await client.execute(uri: path, method: .get) { response in
+                    #expect(response.status == .ok)
+                    #expect(response.headers[.cacheControl] == "no-store")
+                }
             }
         }
     }

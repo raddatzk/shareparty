@@ -27,7 +27,10 @@ struct Routes: Sendable {
                 guard let asset = web.asset(file) else { throw HTTPError(.notFound) }
                 return Response(
                     status: .ok,
-                    headers: [.contentType: asset.contentType],
+                    // The assets are embedded in the app bundle and change with an app update, with no
+                    // versioned URLs; `no-store` keeps the browser from serving a stale page or script
+                    // after an update (without it a reload may keep the old app.js).
+                    headers: [.contentType: asset.contentType, .cacheControl: "no-store"],
                     body: .init(byteBuffer: ByteBuffer(bytes: asset.data))
                 )
             }
