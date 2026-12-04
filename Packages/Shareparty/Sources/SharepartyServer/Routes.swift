@@ -142,31 +142,61 @@ struct Routes: Sendable {
 
         // Download an uploaded file (CONCEPT.md "Download in the browser"). The file is served only
         // through the share id, never a path, always as an attachment so it can't run in the browser.
-        // This is the simple, whole-file download; byte ranges / resuming are v0.2.
-        protected.get("/api/shares/:id/download") { _, context -> Response in
+        // Supports HTTP byte ranges for resuming (Accept-Ranges, Range → 206/Content-Range, 416),
+        // If-Range, and conditional GET via ETag/Last-Modified. A withdrawn upload is 410 Gone.
+        protected.get("/api/shares/:id/download") { request, context -> Response in
             let id = try Self.shareID(context)
-            guard let share = try await store.share(id), share.kind == .upload,
-                  share.revokedAt == nil, let path = share.storedPath,
-                  FileManager.default.fileExists(atPath: path) else {
+            guard let share = try await store.share(id), share.kind == .upload else {
                 throw HTTPError(.notFound)
             }
-            let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber)?.intValue
+            if share.revokedAt != nil { throw HTTPError(.gone) }
+            guard let path = share.storedPath, FileManager.default.fileExists(atPath: path) else {
+                throw HTTPError(.notFound)
+            }
+            let attrs = try? FileManager.default.attributesOfItem(atPath: path)
+            let size = (attrs?[.size] as? NSNumber)?.intValue ?? 0
+            let mtime = (attrs?[.modificationDate] as? Date) ?? Date()
+            let etag = "\"\(size)-\(Int(mtime.timeIntervalSince1970))\""
+
+            var headers: HTTPFields = [
+                .contentType: share.contentType ?? "application/octet-stream",
+                .contentDisposition: Self.attachment(share.title ?? "download"),
+                .acceptRanges: "bytes",
+                .eTag: etag,
+                .lastModified: Self.httpDate(mtime),
+                .cacheControl: "private, no-cache",
+            ]
+
+            // Conditional GET: an unchanged resource needs no body.
+            if let match = request.headers[.ifNoneMatch], match == etag || match == "*" {
+                return Response(status: .notModified, headers: headers)
+            }
+
+            // Honour Range unless If-Range says the resource has since changed.
+            var rangeHeader = request.headers[.range]
+            if let ifRange = request.headers[.ifRange], ifRange != etag { rangeHeader = nil }
+
             _ = try? await store.record(Event(shareId: id, action: .downloaded,
                                               deviceId: context.authDeviceId, ip: context.clientIP))
 
-            let body = ResponseBody(contentLength: size) { writer in
-                let handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
-                defer { try? handle.close() }
-                while let chunk = try handle.read(upToCount: 64 * 1024), !chunk.isEmpty {
-                    try await writer.write(ByteBuffer(bytes: chunk))
+            if let rangeHeader, case let parsed = Self.parseRange(rangeHeader, size: size) {
+                switch parsed {
+                case .unsatisfiable:
+                    headers[.contentRange] = "bytes */\(size)"
+                    return Response(status: .rangeNotSatisfiable, headers: headers)
+                case .satisfiable(let start, let end):
+                    headers[.contentRange] = "bytes \(start)-\(end)/\(size)"
+                    headers[.contentLength] = String(end - start + 1)
+                    return Response(status: .partialContent, headers: headers,
+                                    body: Self.fileBody(path: path, offset: start, count: end - start + 1))
+                case .ignore:
+                    break // fall through to the full response
                 }
-                try await writer.finish(nil)
             }
-            return Response(
-                status: .ok,
-                headers: [.contentType: share.contentType ?? "application/octet-stream",
-                          .contentDisposition: Self.attachment(share.title ?? "download")],
-                body: body)
+
+            headers[.contentLength] = String(size)
+            return Response(status: .ok, headers: headers,
+                            body: Self.fileBody(path: path, offset: 0, count: size))
         }
 
         // Withdraw a share (CONCEPT.md "Activity log … withdraw"): marks it revoked and logs the event.
@@ -212,6 +242,68 @@ struct Routes: Sendable {
         })
         let encoded = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ascii
         return "attachment; filename=\"\(ascii)\"; filename*=UTF-8''\(encoded)"
+    }
+
+    /// Streams `count` bytes of the file at `path`, starting at `offset`, in 64 KiB chunks.
+    private static func fileBody(path: String, offset: Int, count: Int) -> ResponseBody {
+        ResponseBody(contentLength: count) { writer in
+            let handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+            defer { try? handle.close() }
+            if offset > 0 { try handle.seek(toOffset: UInt64(offset)) }
+            var remaining = count
+            while remaining > 0, let chunk = try handle.read(upToCount: min(64 * 1024, remaining)),
+                  !chunk.isEmpty {
+                try await writer.write(ByteBuffer(bytes: chunk))
+                remaining -= chunk.count
+            }
+            try await writer.finish(nil)
+        }
+    }
+
+    enum ParsedRange: Equatable {
+        case ignore                       // malformed or multi-range: serve the whole file
+        case unsatisfiable                // syntactically valid but outside the file: 416
+        case satisfiable(start: Int, end: Int)
+    }
+
+    /// Parses a single HTTP byte-range header (`bytes=…`) against a known file size. Only a single
+    /// range is supported; a multi-range or malformed header is ignored (full response).
+    static func parseRange(_ header: String, size: Int) -> ParsedRange {
+        guard header.hasPrefix("bytes=") else { return .ignore }
+        let spec = header.dropFirst("bytes=".count)
+        guard !spec.contains(",") else { return .ignore }
+        let parts = spec.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 2 else { return .ignore }
+        let startStr = parts[0].trimmingCharacters(in: .whitespaces)
+        let endStr = parts[1].trimmingCharacters(in: .whitespaces)
+
+        if startStr.isEmpty {
+            // Suffix range: the last N bytes.
+            guard let suffix = Int(endStr), suffix > 0 else { return .ignore }
+            guard size > 0 else { return .unsatisfiable }
+            let length = min(suffix, size)
+            return .satisfiable(start: size - length, end: size - 1)
+        }
+        guard let start = Int(startStr) else { return .ignore }
+        if start >= size { return .unsatisfiable }
+        let end: Int
+        if endStr.isEmpty {
+            end = size - 1
+        } else {
+            guard let parsedEnd = Int(endStr) else { return .ignore }
+            if parsedEnd < start { return .unsatisfiable }
+            end = min(parsedEnd, size - 1)
+        }
+        return .satisfiable(start: start, end: end)
+    }
+
+    /// An RFC 1123 HTTP date (always GMT), for `Last-Modified`.
+    private static func httpDate(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "GMT")
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
+        return formatter.string(from: date)
     }
 }
 

@@ -280,7 +280,7 @@ import SharepartyCore
         }
     }
 
-    @Test func downloadingAWithdrawnUploadIs404() async throws {
+    @Test func downloadingAWithdrawnUploadIsGone() async throws {
         let dir = Self.uniqueUploadsDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         let app = Application(router: try setup(password: "pw", uploadsDir: dir).router())
@@ -294,7 +294,95 @@ import SharepartyCore
             }
             try await client.execute(uri: "/api/shares/\(result.id)/download", method: .get,
                                      headers: [.cookie: cookie]) { response in
-                #expect(response.status == .notFound)
+                #expect(response.status == .gone)
+            }
+        }
+    }
+
+    @Test func downloadAdvertisesRangesAndServesAByteRange() async throws {
+        let dir = Self.uniqueUploadsDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let app = Application(router: try setup(password: "pw", uploadsDir: dir).router())
+        try await app.test(.router) { client in
+            let cookie = try await login(client, password: "pw")
+            let result = try await upload(client, cookie: cookie, filename: "data.bin", bytes: "0123456789")
+
+            // Full download advertises range support.
+            try await client.execute(uri: "/api/shares/\(result.id)/download", method: .get,
+                                     headers: [.cookie: cookie]) { response in
+                #expect(response.status == .ok)
+                #expect(response.headers[.acceptRanges] == "bytes")
+            }
+            // A middle range returns 206 with the right slice and Content-Range.
+            try await client.execute(uri: "/api/shares/\(result.id)/download", method: .get,
+                                     headers: [.cookie: cookie, .range: "bytes=2-5"]) { response in
+                #expect(response.status == .partialContent)
+                #expect(response.headers[.contentRange] == "bytes 2-5/10")
+                #expect(response.headers[.contentLength] == "4")
+                #expect(String(buffer: response.body) == "2345")
+            }
+            // A suffix range returns the last bytes.
+            try await client.execute(uri: "/api/shares/\(result.id)/download", method: .get,
+                                     headers: [.cookie: cookie, .range: "bytes=-3"]) { response in
+                #expect(response.status == .partialContent)
+                #expect(response.headers[.contentRange] == "bytes 7-9/10")
+                #expect(String(buffer: response.body) == "789")
+            }
+            // An open-ended range runs to the end.
+            try await client.execute(uri: "/api/shares/\(result.id)/download", method: .get,
+                                     headers: [.cookie: cookie, .range: "bytes=7-"]) { response in
+                #expect(response.status == .partialContent)
+                #expect(String(buffer: response.body) == "789")
+            }
+        }
+    }
+
+    @Test func unsatisfiableRangeIs416() async throws {
+        let dir = Self.uniqueUploadsDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let app = Application(router: try setup(password: "pw", uploadsDir: dir).router())
+        try await app.test(.router) { client in
+            let cookie = try await login(client, password: "pw")
+            let result = try await upload(client, cookie: cookie, filename: "data.bin", bytes: "0123456789")
+            try await client.execute(uri: "/api/shares/\(result.id)/download", method: .get,
+                                     headers: [.cookie: cookie, .range: "bytes=100-200"]) { response in
+                #expect(response.status == .rangeNotSatisfiable)
+                #expect(response.headers[.contentRange] == "bytes */10")
+            }
+        }
+    }
+
+    @Test func ifRangeMismatchServesTheWholeFile() async throws {
+        let dir = Self.uniqueUploadsDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let app = Application(router: try setup(password: "pw", uploadsDir: dir).router())
+        try await app.test(.router) { client in
+            let cookie = try await login(client, password: "pw")
+            let result = try await upload(client, cookie: cookie, filename: "data.bin", bytes: "0123456789")
+            try await client.execute(uri: "/api/shares/\(result.id)/download", method: .get,
+                                     headers: [.cookie: cookie, .range: "bytes=2-5", .ifRange: "\"stale\""]) { response in
+                #expect(response.status == .ok)
+                #expect(String(buffer: response.body) == "0123456789")
+            }
+        }
+    }
+
+    @Test func conditionalGetWithMatchingETagIs304() async throws {
+        let dir = Self.uniqueUploadsDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let app = Application(router: try setup(password: "pw", uploadsDir: dir).router())
+        try await app.test(.router) { client in
+            let cookie = try await login(client, password: "pw")
+            let result = try await upload(client, cookie: cookie, filename: "data.bin", bytes: "0123456789")
+            var etag = ""
+            try await client.execute(uri: "/api/shares/\(result.id)/download", method: .get,
+                                     headers: [.cookie: cookie]) { response in
+                etag = response.headers[.eTag] ?? ""
+                #expect(!etag.isEmpty)
+            }
+            try await client.execute(uri: "/api/shares/\(result.id)/download", method: .get,
+                                     headers: [.cookie: cookie, .ifNoneMatch: etag]) { response in
+                #expect(response.status == .notModified)
             }
         }
     }
