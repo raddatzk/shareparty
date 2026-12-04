@@ -13,7 +13,7 @@ import Testing
         let fileURL = try uploads.makeFile(shareID: id, name: "photo.jpg")
         #expect(FileManager.default.fileExists(atPath: fileURL.path))
 
-        uploads.removeStoredFile(at: fileURL.path)
+        Uploads.removeStoredFile(at: fileURL.path)
 
         #expect(!FileManager.default.fileExists(atPath: fileURL.path))
         // The per-share folder is removed too, not just the file.
@@ -36,8 +36,8 @@ import Testing
         let fileURL = try Uploads(directory: oldDir).makeFile(shareID: id, name: "a.bin")
         #expect(FileManager.default.fileExists(atPath: fileURL.path))
 
-        // A controller now pointing at a different folder still purges the old file by its stored path.
-        Uploads(directory: newDir).removeStoredFile(at: fileURL.path)
+        // Purge by the recorded path works regardless of any current inbox folder.
+        Uploads.removeStoredFile(at: fileURL.path)
         #expect(!FileManager.default.fileExists(atPath: fileURL.path))
     }
 }

@@ -24,6 +24,21 @@ import Testing
         #expect(entry.events.map(\.action) == [.shared, .revoked])
     }
 
+    @Test func deleteRemovesTheShareAndItsEventsFromTheLog() async throws {
+        let store = try Store(url: nil, macDeviceName: "Test Mac")
+        let kept = try await store.shareText("keep")
+        let gone = try await store.shareText("remove")
+
+        let deleted = try await store.delete(gone.id)
+        #expect(deleted?.id == gone.id)
+
+        let log = try await store.log()
+        #expect(log.map(\.share.id) == [kept.id]) // only the kept share remains, no trace of the other
+        #expect(try await store.share(gone.id) == nil)
+        // Deleting a share that is already gone is a no-op returning nil.
+        #expect(try await store.delete(gone.id) == nil)
+    }
+
     @Test func sharingAFileByReferenceStoresTheBookmarkAndLogsIt() async throws {
         let store = try Store(url: nil, macDeviceName: "Test Mac")
         let file = URL(fileURLWithPath: NSTemporaryDirectory())

@@ -191,6 +191,21 @@ public actor Store {
         return share
     }
 
+    /// Hard-deletes a share and, via the cascade on `event.shareId`, all its events — leaving no trace
+    /// in the log. Returns the removed share (so the caller can purge its stored file), or nil if it
+    /// was already gone. Unlike `revoke`, this keeps no audit record; it backs the Mac owner's "Delete"
+    /// in the popover (a deliberate deviation from the always-logged principle, see CONCEPT.md).
+    @discardableResult
+    public func delete(_ shareId: UUID) throws -> Share? {
+        let share = try dbQueue.write { db -> Share? in
+            guard let share = try Share.fetchOne(db, key: shareId) else { return nil }
+            try share.delete(db)
+            return share
+        }
+        if share != nil { notifyChange() }
+        return share
+    }
+
     // MARK: - Reads
 
     /// The activity log: every share with its events, newest share first.
