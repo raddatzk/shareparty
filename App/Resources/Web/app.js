@@ -229,14 +229,6 @@ function uploadFromPicker() {
   upload(file).then((ok) => { if (ok) input.value = ''; });
 }
 
-/// Uploads dropped files one after another, reusing the single progress bar. Stops at the first
-/// failure (the error is already shown).
-async function uploadFiles(files) {
-  for (const file of files) {
-    if (!(await upload(file))) break;
-  }
-}
-
 async function share() {
   const text = $('text').value.trim();
   if (!text) return;
@@ -252,8 +244,10 @@ async function share() {
   }
 }
 
-/// Lets a file be dropped anywhere on the page to upload it, instead of the browser navigating to it
-/// or dropping its path into the text field. Only reacts to file drags, and only while logged in.
+/// Lets a file be dropped anywhere on the page to put it into the file picker, instead of the browser
+/// navigating to it or dropping its path into the text field. The drop only stages the file (its name
+/// then shows next to the picker); the upload happens when the user confirms with the Upload button.
+/// Only reacts to file drags, and only while logged in.
 function setupDragAndDrop() {
   const isFileDrag = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
   let depth = 0; // dragenter/leave fire per element; count them so the overlay clears cleanly
@@ -280,7 +274,14 @@ function setupDragAndDrop() {
     depth = 0;
     document.body.classList.remove('dragging');
     const files = e.dataTransfer.files;
-    if (!$('app').hidden && files && files.length) uploadFiles(files);
+    if ($('app').hidden || !files || !files.length) return;
+    // Stage the drop into the file picker rather than uploading at once, so the name is shown for
+    // review and the upload only runs on the Upload click. The picker is single-file: take the first.
+    const input = $('file');
+    const staged = new DataTransfer();
+    staged.items.add(files[0]);
+    input.files = staged.files;
+    $('upload').focus();
   });
 }
 

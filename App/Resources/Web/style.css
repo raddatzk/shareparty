@@ -111,7 +111,7 @@ progress { width: 100%; margin-top: 10px; height: 8px; }
 
 /* Drop-to-upload: a full-window hint while a file is dragged over the page (see setupDragAndDrop). */
 body.dragging::after {
-  content: "Drop to upload";
+  content: "Drop to attach";
   position: fixed;
   inset: 12px;
   display: flex;
