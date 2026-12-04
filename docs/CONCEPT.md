@@ -131,13 +131,13 @@ The browser talks to the server over HTTPS only. The popover and the Share Exten
 
 ### Distribution via Homebrew
 
-shareparty ships as a cask through a personal Homebrew tap (`brew install --cask <user>/tap/shareparty`). Signed and notarized, the app runs without a Gatekeeper warning, even on a managed Mac.
+shareparty ships as a cask through a personal Homebrew tap (`brew install --cask raddatzk/tap/shareparty`). Signed and notarized, the app runs without a Gatekeeper warning, even on a managed Mac. The pipeline is implemented (`scripts/`, `packaging/homebrew/`, `.github/workflows/release.yml`); operator setup and the required secrets are in [RELEASE.md](RELEASE.md).
 
-1. A `v*` tag triggers a GitHub Actions workflow on a macOS runner that builds the app.
-2. Signing with "Developer ID Application" and the Hardened Runtime. The certificate and an App Store Connect API key are stored as repository secrets.
-3. Notarization with `notarytool`, then `stapler staple`.
-4. The zip or DMG is attached to the GitHub release as an asset.
-5. A final job updates the version and sha256 in the tap's cask, by commit or pull request.
+1. A `v*` tag triggers the `Release` workflow on a macOS runner that runs the tests and builds the app (arm64, Release).
+2. Signing with "Developer ID Application" and the Hardened Runtime; no provisioning profile and no entitlements are needed (the app is non-sandboxed and uses the default keychain). The certificate (as a `.p12`) and an App Store Connect API key are stored as GitHub Environment secrets.
+3. Notarization with `notarytool --wait`, then `stapler staple`.
+4. The stapled app is zipped (`shareparty-VERSION.zip`) and attached to the GitHub release as an asset.
+5. A final step renders the cask from `packaging/homebrew/shareparty-cask.rb.tmpl` (version, sha256, url) and pushes it to the tap. Running the workflow by hand is a dry run: it signs and notarizes but publishes nothing.
 
 Updates go through `brew upgrade`. A separate updater such as Sparkle isn't needed for now.
 
@@ -230,7 +230,7 @@ Three stages. v0.1 is already useful day to day: text and uploads from the Windo
 - [x] Share and copy text, in the browser and the popover
 - [x] Upload from the browser into the inbox folder, streamed, with progress
 - [x] Activity log with live updates (SSE) and withdraw
-- [ ] Release pipeline: GitHub Actions builds, signs and notarizes, and updates the cask in the Homebrew tap
+- [x] Release pipeline: GitHub Actions builds, signs and notarizes, and updates the cask in the Homebrew tap — `scripts/` (`build-app.sh`, `release-app.sh`, `ci-signing.sh`), `packaging/homebrew/`, `.github/workflows/release.yml`; setup and secrets in [RELEASE.md](RELEASE.md). Simpler than sshvault: no provisioning profile and no entitlements (non-sandboxed, default keychain). Sanity-checked with a local ad-hoc build; a real signed/notarized run needs the Apple + tap secrets.
 - [ ] **Done when:** the app is installed on the Mac via `brew install --cask`, and Edge on the HP laptop can send text and a 1 GB file to the Mac, both logged correctly
 
 ### v0.2 – Offer files from the Mac and Share Extension
