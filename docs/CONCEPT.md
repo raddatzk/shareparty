@@ -229,7 +229,7 @@ Three stages. v0.1 is already useful day to day: text and uploads from the Windo
 - [x] Login for one user (Argon2id), session cookie, rate limit, device name on first login
 - [ ] Share and copy text, in the browser and the popover
 - [x] Upload from the browser into the inbox folder, streamed, with progress
-- [ ] Activity log with live updates (SSE) and withdraw
+- [x] Activity log with live updates (SSE) and withdraw
 - [ ] Release pipeline: GitHub Actions builds, signs and notarizes, and updates the cask in the Homebrew tap
 - [ ] **Done when:** the app is installed on the Mac via `brew install --cask`, and Edge on the HP laptop can send text and a 1 GB file to the Mac, both logged correctly
 

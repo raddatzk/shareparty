@@ -1,5 +1,6 @@
 import Foundation
 import Hummingbird
+import NIOCore
 import SharepartyCore
 
 // The HTTP API from CONCEPT.md "Endpoints". Public: the static page, /healthz, /api/me, /api/login,
@@ -74,6 +75,25 @@ struct Routes: Sendable {
 
         protected.get("/api/shares") { _, _ -> [APILogEntry] in
             try await store.log().map(APILogEntry.init)
+        }
+
+        // Live updates over Server-Sent Events (CONCEPT.md "Activity log with live updates (SSE)").
+        // Each store change becomes a `changed` event; the browser re-fetches /api/shares. The body
+        // keeps streaming until the client disconnects (the write then fails and the loop ends).
+        protected.get("/api/events") { _, _ -> Response in
+            let changes = await store.changes()
+            let body = ResponseBody { writer in
+                // An initial event so a just-connected client loads at once, plus a reconnect hint.
+                try await writer.write(ByteBuffer(string: "retry: 3000\n\nevent: changed\ndata: 1\n\n"))
+                for await _ in changes {
+                    try await writer.write(ByteBuffer(string: "event: changed\ndata: 1\n\n"))
+                }
+                try await writer.finish(nil)
+            }
+            return Response(
+                status: .ok,
+                headers: [.contentType: "text/event-stream", .cacheControl: "no-store"],
+                body: body)
         }
 
         protected.post("/api/shares/text") { request, context -> EditedResponse<APILogEntry> in

@@ -33,6 +33,29 @@ import Testing
         let second = try Store(url: url, macDeviceName: "Mac")
         #expect(second.macDeviceId == id)
     }
+
+    @Test func theChangesStreamFiresWhenTheLogChanges() async throws {
+        let store = try Store(url: nil, macDeviceName: "Mac")
+        let stream = await store.changes() // subscribes; bufferingNewest(1) keeps the pending change
+        _ = try await store.shareText("ping")
+
+        // Consume the stream inside one task and race it against a timeout, so a regression fails
+        // instead of hanging. The stream (Void element) is Sendable; its iterator stays in this task.
+        let fired = await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                for await _ in stream { return true }
+                return false
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(2))
+                return false
+            }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
+        }
+        #expect(fired)
+    }
 }
 
 @Suite struct CertificateTests {

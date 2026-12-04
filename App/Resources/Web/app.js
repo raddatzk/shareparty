@@ -20,15 +20,18 @@ function show(id) {
   }
 }
 
-let pollTimer = null;
+let eventSource = null;
 
-function startPolling() {
+function startLiveUpdates() {
   refresh();
-  if (!pollTimer) pollTimer = setInterval(refresh, 3000); // until SSE is wired up (v0.1)
+  if (eventSource) return;
+  // Server-Sent Events: the server pushes a "changed" event on every store change; we re-fetch.
+  eventSource = new EventSource('/api/events');
+  eventSource.addEventListener('changed', refresh);
 }
 
-function stopPolling() {
-  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+function stopLiveUpdates() {
+  if (eventSource) { eventSource.close(); eventSource = null; }
 }
 
 /// Decides what to render from the server's view of the session.
@@ -42,15 +45,15 @@ async function route() {
     return;
   }
   if (me.needsSetup) {
-    stopPolling();
+    stopLiveUpdates();
     show('setup-needed');
   } else if (!me.authenticated) {
-    stopPolling();
+    stopLiveUpdates();
     show('login');
     $('password').focus();
   } else {
     show('app');
-    startPolling();
+    startLiveUpdates();
   }
 }
 
@@ -83,7 +86,7 @@ async function logout() {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
   });
-  stopPolling();
+  stopLiveUpdates();
   route();
 }
 

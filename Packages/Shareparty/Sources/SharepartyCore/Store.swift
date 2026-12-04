@@ -15,6 +15,8 @@ public actor Store {
     private let dbQueue: DatabaseQueue
     /// The Mac itself, created once and reused as the origin device of shares made on the Mac.
     public nonisolated let macDeviceId: UUID
+    /// Subscribers to activity-log changes, used by the SSE endpoint for live updates.
+    private var changeSubscribers: [UUID: AsyncStream<Void>.Continuation] = [:]
 
     /// Opens (or creates) the database at `url`. Pass `nil` for an in-memory store (tests).
     public init(url: URL?, macDeviceName: String) throws {
@@ -88,17 +90,39 @@ public actor Store {
         return mac.id
     }
 
+    // MARK: - Change notifications (for SSE live updates)
+
+    /// Yields once whenever the activity log changes (a new share or upload, a copy, a withdraw).
+    /// The SSE endpoint turns each yield into a "changed" event the browser reacts to.
+    public func changes() -> AsyncStream<Void> {
+        let (stream, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let id = UUID()
+        changeSubscribers[id] = continuation
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.unsubscribe(id) }
+        }
+        return stream
+    }
+
+    private func unsubscribe(_ id: UUID) { changeSubscribers[id] = nil }
+
+    private func notifyChange() {
+        for continuation in changeSubscribers.values { continuation.yield(()) }
+    }
+
     // MARK: - Writes
 
     @discardableResult
     public func shareText(_ text: String, from deviceId: UUID? = nil) throws -> Share {
-        try dbQueue.write { db in
+        let share = try dbQueue.write { db -> Share in
             var share = Share(kind: .text, text: text, originDeviceId: deviceId ?? self.macDeviceId)
             try share.insert(db)
             var event = Event(shareId: share.id, action: .shared, deviceId: share.originDeviceId)
             try event.insert(db)
             return share
         }
+        notifyChange()
+        return share
     }
 
     /// Records a file uploaded from another device: a `.upload` share pointing at the stored file,
@@ -106,7 +130,7 @@ public actor Store {
     @discardableResult
     public func recordUpload(id: UUID = UUID(), filename: String, size: Int64, contentType: String?,
                              storedPath: String, from deviceId: UUID? = nil) throws -> Share {
-        try dbQueue.write { db in
+        let share = try dbQueue.write { db -> Share in
             var share = Share(id: id, kind: .upload, title: filename, storedPath: storedPath,
                               size: size, contentType: contentType,
                               originDeviceId: deviceId ?? self.macDeviceId)
@@ -115,22 +139,26 @@ public actor Store {
             try event.insert(db)
             return share
         }
+        notifyChange()
+        return share
     }
 
     @discardableResult
     public func record(_ event: Event) throws -> Event {
-        try dbQueue.write { db in
+        let stored = try dbQueue.write { db -> Event in
             var event = event
             try event.insert(db)
             return event
         }
+        notifyChange()
+        return stored
     }
 
     /// Withdraws a share: marks it revoked and appends a `revoked` event. Returns the stored path of
     /// an upload when `purge` is set, so the caller can delete the file and then record `.purged`.
     @discardableResult
     public func revoke(_ shareId: UUID, by deviceId: UUID? = nil) throws -> Share? {
-        try dbQueue.write { db in
+        let share = try dbQueue.write { db -> Share? in
             guard var share = try Share.fetchOne(db, key: shareId) else { return nil }
             if share.revokedAt == nil {
                 share.revokedAt = Date()
@@ -140,6 +168,8 @@ public actor Store {
             }
             return share
         }
+        if share != nil { notifyChange() }
+        return share
     }
 
     // MARK: - Reads
