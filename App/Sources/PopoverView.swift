@@ -5,6 +5,8 @@ import SwiftUI
 /// texts shared so far. The full activity log, inbox and settings follow in the roadmap.
 struct PopoverView: View {
     let server: ServerController
+    /// Opens the Settings window (owned by the status-item controller, since the popover is transient).
+    var openSettings: () -> Void = {}
     @State private var draft = ""
 
     var body: some View {
@@ -12,24 +14,34 @@ struct PopoverView: View {
             header
 
             if case .failed(let message) = server.state {
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .textSelection(.enabled)
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("The server could not start", systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption).foregroundStyle(.orange)
+                    Text("The port may already be in use. Pick another port — or let the system choose one — in Settings.")
+                        .font(.caption2).foregroundStyle(.secondary)
+                    Text(message)
+                        .font(.caption2).foregroundStyle(.tertiary)
+                        .textSelection(.enabled).lineLimit(3)
+                    Button("Open Settings…") { openSettings() }
+                        .controlSize(.small)
+                }
             }
 
             if server.needsSetup {
                 SetupCard(server: server)
             } else if server.isRunning {
-                addressSection
+                connectionBar
                 shareSection
                 inboxSection
             }
 
             Divider()
-            HStack {
+            HStack(spacing: 14) {
                 Text("shareparty").font(.caption).foregroundStyle(.secondary)
                 Spacer()
+                Button("Settings…") { openSettings() }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
                 Button("Quit") { NSApplication.shared.terminate(nil) }
                     .buttonStyle(.borderless)
                     .font(.caption)
@@ -64,31 +76,34 @@ struct PopoverView: View {
         }
     }
 
-    private var addressSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Open in a browser on another device")
-                .font(.caption).foregroundStyle(.secondary)
-            ForEach(server.addresses, id: \.self) { address in
-                HStack {
-                    Text(address).font(.system(.caption, design: .monospaced)).lineLimit(1)
-                    Spacer()
+    /// The reachable URLs and the CA fingerprint, tucked into a submenu so they don't crowd the main
+    /// popover (they are rarely needed after the first setup). Each address copies on click; the CA
+    /// fingerprint can be copied too, and the full value is also shown in Settings.
+    private var connectionBar: some View {
+        Menu {
+            Section("Open in a browser on another device") {
+                ForEach(server.addresses, id: \.self) { address in
                     Button {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(address, forType: .string)
+                        copyToPasteboard(address)
                     } label: {
-                        Image(systemName: "doc.on.doc")
+                        Label(address, systemImage: "doc.on.doc")
                     }
-                    .buttonStyle(.borderless)
                 }
             }
             if !server.fingerprint.isEmpty {
-                Text("CA SHA-256: \(server.fingerprint)")
-                    .font(.system(.caption2, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .textSelection(.enabled)
+                Divider()
+                Button {
+                    copyToPasteboard(server.fingerprint)
+                } label: {
+                    Label("Copy CA fingerprint", systemImage: "checkmark.shield")
+                }
             }
+        } label: {
+            Label("Connection", systemImage: "network")
         }
+        .menuStyle(.button)
+        .controlSize(.small)
+        .fixedSize()
     }
 
     private var shareSection: some View {
@@ -220,6 +235,11 @@ private extension View {
     @ViewBuilder func `if`<T: View>(_ condition: Bool, transform: (Self) -> T) -> some View {
         if condition { transform(self) } else { self }
     }
+}
+
+private func copyToPasteboard(_ string: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(string, forType: .string)
 }
 
 /// First-run card (CONCEPT.md "Login and session"): the Mac owner sets the one password that remote

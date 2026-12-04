@@ -58,7 +58,8 @@ final class ServerController {
     /// The HTTPS port. Chosen once at first launch and kept (CONCEPT.md "Setup and reachability"): a
     /// fixed well-known port would clash with the spike and other services, but the URL still has to
     /// stay stable so it can be typed or bookmarked on the other device — so it is random, then saved.
-    let port: Int
+    /// Changeable from Settings via `changePort`, which restarts the server on the new port.
+    private(set) var port: Int
 
     /// Upload size cap (CONCEPT.md "Still to decide" leaves the exact value open; 2 GiB for now).
     static let maxUploadBytes = 2 << 30
@@ -69,10 +70,15 @@ final class ServerController {
     @ObservationIgnored private var outboxWatcher: OutboxWatcher?
     @ObservationIgnored private let credentials: Credentials
 
+    /// Host names/addresses the server is reachable at (without the port). Combined with `port` to
+    /// build `addresses`; recomputed when the bound port becomes known.
+    @ObservationIgnored private var hostNames: [String] = []
+
     init() {
         self.credentials = Credentials(store: KeychainSecretStore())
         self.needsSetup = ((try? credentials.hasPassword()) ?? false) == false
-        self.port = Self.persistentPort()
+        // In automatic mode the real port is only known once the server has bound (port 0 until then).
+        self.port = Self.portMode == .fixed ? Self.fixedPort : 0
     }
 
     var isRunning: Bool { state == .running }
@@ -107,19 +113,23 @@ final class ServerController {
                 dnsNames: dnsNames,
                 ipv4: interfaces.map(\.bytes) + [[127, 0, 0, 1]]
             )
-            let uploads = Uploads(directory: support.appending(path: "inbox"),
+            let uploads = Uploads(directory: try Self.inboxDirectory(),
                                   maxBytes: Self.maxUploadBytes)
+            // Fixed mode binds the saved port (default 8443); automatic mode binds 0 and lets the
+            // kernel choose, then learns the real port from the server's onBound callback.
+            let bindPort = Self.portMode == .fixed ? Self.fixedPort : 0
+            self.port = Self.portMode == .fixed ? Self.fixedPort : 0
             let server = SharepartyServer(
                 store: store,
                 web: try Self.bundleWeb(),
                 credentials: credentials,
-                configuration: .init(port: port, tls: identity, uploads: uploads)
+                configuration: .init(port: bindPort, tls: identity, uploads: uploads)
             )
 
             self.store = store
-            self.addresses = (["\(Host.localName).local"] + interfaces.map(\.address))
-                .map { "https://\($0):\(port)/" }
+            self.hostNames = ["\(Host.localName).local"] + interfaces.map(\.address)
             self.fingerprint = try ca.fingerprint
+            recomputeAddresses()
             self.state = .running
 
             // Import files handed over by the sandboxed Share Extension through the App Group outbox.
@@ -131,7 +141,9 @@ final class ServerController {
 
             task = Task { [weak self] in
                 do {
-                    try await server.run()
+                    try await server.run(onBound: { [weak self] boundPort in
+                        await self?.setResolvedPort(boundPort)
+                    })
                 } catch is CancellationError {
                     // expected on stop()
                 } catch {
@@ -214,6 +226,102 @@ final class ServerController {
         unseenCount = 0
     }
 
+    // MARK: - Settings
+
+    /// The folder uploaded files land in. Shown in Settings and changeable there; defaults to
+    /// `Application Support/shareparty/inbox` (CONCEPT.md "Storage locations").
+    var inboxPath: String { (try? Self.inboxDirectory().path) ?? "" }
+
+    /// Whether the current password matches — used by Settings to confirm a password change.
+    func verifyPassword(_ password: String) -> Bool {
+        ((try? credentials.verify(password)) ?? false)
+    }
+
+    enum SettingsError: LocalizedError {
+        case wrongCurrentPassword
+        case passwordTooShort
+
+        var errorDescription: String? {
+            switch self {
+            case .wrongCurrentPassword: "The current password is not correct."
+            case .passwordTooShort: "The new password must be at least 8 characters."
+            }
+        }
+    }
+
+    /// Changes the login password after confirming the current one. Existing browser sessions keep
+    /// their cookie; the new password only applies to the next login.
+    func changePassword(current: String, new: String) throws {
+        guard verifyPassword(current) else { throw SettingsError.wrongCurrentPassword }
+        guard new.count >= 8 else { throw SettingsError.passwordTooShort }
+        try credentials.setPassword(new)
+    }
+
+    enum PortMode: String { case fixed, automatic }
+
+    /// Whether the port is fixed (default 8443) or chosen by the kernel at each start. Persisted.
+    static var portMode: PortMode {
+        PortMode(rawValue: UserDefaults.standard.string(forKey: "portMode") ?? "") ?? .fixed
+    }
+    var portMode: PortMode { Self.portMode }
+
+    /// The fixed port used in fixed mode (CONCEPT.md "Setup and reachability"). Defaults to 8443.
+    static var fixedPort: Int {
+        let stored = UserDefaults.standard.integer(forKey: "fixedPort")
+        return (1024...65535).contains(stored) ? stored : 8443
+    }
+    var fixedPort: Int { Self.fixedPort }
+
+    /// Pins the server to a fixed port and restarts it there. The value is persisted, so later launches
+    /// reuse it. If the port is already in use the restart fails and `state` becomes `.failed` — the
+    /// status item then points the user to Settings. No-op for an out-of-range port.
+    func setFixedPort(_ newPort: Int) {
+        guard (1024...65535).contains(newPort) else { return }
+        UserDefaults.standard.set(PortMode.fixed.rawValue, forKey: "portMode")
+        UserDefaults.standard.set(newPort, forKey: "fixedPort")
+        restart()
+    }
+
+    /// Lets the kernel pick a free port at each start (binds port 0) and restarts the server. The URL
+    /// changes accordingly and is shown once the server has bound.
+    func setAutomaticPort() {
+        UserDefaults.standard.set(PortMode.automatic.rawValue, forKey: "portMode")
+        restart()
+    }
+
+    /// Called by the server once it has bound, with the port actually in use (the kernel-chosen one in
+    /// automatic mode). Updates the reachable URLs to match.
+    private func setResolvedPort(_ boundPort: Int) {
+        port = boundPort
+        recomputeAddresses()
+    }
+
+    /// Rebuilds `addresses` from the current host names and port. Empty until a port is known (port 0
+    /// in automatic mode, before the server has bound).
+    private func recomputeAddresses() {
+        guard port > 0 else { addresses = []; return }
+        addresses = hostNames.map { "https://\($0):\(port)/" }
+    }
+
+    /// Points the inbox at a new folder and restarts the server so later uploads land there. Existing
+    /// files stay where they are and remain downloadable (their stored path is absolute); only new
+    /// uploads use the new folder.
+    func changeInboxDirectory(_ url: URL) {
+        UserDefaults.standard.set(url.path, forKey: "inboxDirectory")
+        restart()
+    }
+
+    /// Stops and restarts the running server (used after a port or inbox-folder change). A short gap
+    /// lets the listening socket close before rebinding, which matters when the port is unchanged.
+    private func restart() {
+        guard isRunning || state == .starting else { return }
+        stop()
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            if task == nil, !needsSetup { start() }
+        }
+    }
+
     private func refresh() async {
         guard let store else { return }
         let entries = (try? await store.log()) ?? []
@@ -269,16 +377,17 @@ final class ServerController {
         return dir
     }
 
-    /// The port is drawn once from the IANA dynamic range and stored in `UserDefaults`, so every later
-    /// launch serves the same URL.
-    private static func persistentPort() -> Int {
-        let key = "serverPort"
-        let defaults = UserDefaults.standard
-        let stored = defaults.integer(forKey: key)
-        if (1024...65535).contains(stored) { return stored }
-        let chosen = Int.random(in: 49152...65535)
-        defaults.set(chosen, forKey: key)
-        return chosen
+    /// The folder uploads are stored in: a custom one chosen in Settings (`inboxDirectory` default), or
+    /// `Application Support/shareparty/inbox`. Created if missing.
+    static func inboxDirectory() throws -> URL {
+        let url: URL
+        if let stored = UserDefaults.standard.string(forKey: "inboxDirectory"), !stored.isEmpty {
+            url = URL(fileURLWithPath: stored, isDirectory: true)
+        } else {
+            url = try applicationSupportDirectory().appending(path: "inbox")
+        }
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
     }
 
     /// The single-page web UI from the bundle's `Web/` folder.

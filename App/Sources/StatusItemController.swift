@@ -12,6 +12,7 @@ final class StatusItemController {
     private let statusItem: NSStatusItem
     private let popover = NSPopover()
     private let server: ServerController
+    private lazy var settingsWindow = SettingsWindowController(server: server)
 
     init(server: ServerController) {
         self.server = server
@@ -38,9 +39,16 @@ final class StatusItemController {
         }
 
         popover.behavior = .transient
-        popover.contentViewController = NSHostingController(rootView: PopoverView(server: server))
+        popover.contentViewController = NSHostingController(
+            rootView: PopoverView(server: server, openSettings: { [weak self] in self?.openSettings() }))
 
-        observeBadge()
+        observeStatus()
+    }
+
+    /// Closes the transient popover and brings the Settings window to the front.
+    private func openSettings() {
+        popover.performClose(nil)
+        settingsWindow.show()
     }
 
     /// Opens the popover programmatically, e.g. on first launch so the setup card is visible.
@@ -64,19 +72,37 @@ final class StatusItemController {
         popover.contentViewController?.view.window?.makeKey()
     }
 
-    /// Redraws the unseen-items badge whenever it changes. `withObservationTracking` fires once, so it
-    /// re-arms itself after each change (CONCEPT.md "Popover … badge for new items").
-    private func observeBadge() {
+    /// Redraws the status item whenever the unseen-items count or the server state changes: the badge
+    /// for new items, and an error glyph when the server could not start (e.g. the port is in use), so
+    /// the problem is visible from the menu bar and the popover points to Settings.
+    /// `withObservationTracking` fires once, so it re-arms itself after each change.
+    private func observeStatus() {
         withObservationTracking {
-            updateBadge(server.unseenCount)
+            applyStatus(unseen: server.unseenCount, state: server.state)
         } onChange: { [weak self] in
-            Task { @MainActor in self?.observeBadge() }
+            Task { @MainActor in self?.observeStatus() }
         }
     }
 
-    private func updateBadge(_ count: Int) {
+    private func applyStatus(unseen: Int, state: ServerController.State) {
         guard let button = statusItem.button else { return }
-        button.title = count > 0 ? " \(count)" : ""
+        let failed: Bool = if case .failed = state { true } else { false }
+
+        if failed {
+            let config = NSImage.SymbolConfiguration(paletteColors: [.systemOrange])
+            button.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill",
+                                   accessibilityDescription: "shareparty: server error")?
+                .withSymbolConfiguration(config)
+            button.image?.isTemplate = false
+            button.toolTip = "shareparty couldn’t start the server — open to fix the port in Settings"
+        } else {
+            button.image = NSImage(systemSymbolName: "square.and.arrow.up",
+                                   accessibilityDescription: "shareparty")
+            button.image?.isTemplate = true
+            button.toolTip = nil
+        }
+
+        button.title = unseen > 0 ? " \(unseen)" : ""
         button.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
     }
 }
