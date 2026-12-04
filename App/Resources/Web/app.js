@@ -113,6 +113,11 @@ function itemView(s) {
       copyBtn.addEventListener('click', () => copyShare(s.id, body, copyBtn));
       actions.append(copyBtn);
     }
+    if (s.kind === 'upload') {
+      const dl = el('a', { class: 'link', href: `/api/shares/${s.id}/download`, text: 'Download' });
+      dl.setAttribute('download', '');
+      actions.append(dl);
+    }
     const withdrawBtn = el('button', { class: 'link danger', text: 'Withdraw' });
     withdrawBtn.addEventListener('click', () => withdrawShare(s.id));
     actions.append(withdrawBtn);

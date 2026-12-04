@@ -99,8 +99,9 @@ textarea {
 .item { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; }
 .item.revoked { opacity: 0.5; }
 .item pre { margin: 0; white-space: pre-wrap; font: inherit; }
-.actions { display: flex; gap: 14px; margin-top: 2px; }
+.actions { display: flex; gap: 14px; margin-top: 2px; align-items: baseline; }
 button.link.danger { color: #d7263d; }
+a.link { color: var(--accent); text-decoration: none; font-size: 13px; }
 
 input[type="file"] { display: block; width: 100%; font: inherit; color: var(--muted); }
 progress { width: 100%; margin-top: 10px; height: 8px; }

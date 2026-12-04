@@ -258,6 +258,59 @@ import SharepartyCore
         }
     }
 
+    @Test func downloadReturnsTheFileAsAnAttachmentAndLogsIt() async throws {
+        let dir = Self.uniqueUploadsDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let app = Application(router: try setup(password: "pw", uploadsDir: dir).router())
+        try await app.test(.router) { client in
+            let cookie = try await login(client, password: "pw")
+            let result = try await upload(client, cookie: cookie, filename: "notes.txt", bytes: "hello world")
+
+            try await client.execute(uri: "/api/shares/\(result.id)/download", method: .get,
+                                     headers: [.cookie: cookie]) { response in
+                #expect(response.status == .ok)
+                #expect(String(buffer: response.body) == "hello world")
+                let disposition = response.headers[.contentDisposition] ?? ""
+                #expect(disposition.contains("attachment"))
+                #expect(disposition.contains("notes.txt"))
+            }
+            try await client.execute(uri: "/api/shares", method: .get, headers: [.cookie: cookie]) { response in
+                #expect(String(buffer: response.body).contains("\"downloaded\""))
+            }
+        }
+    }
+
+    @Test func downloadingAWithdrawnUploadIs404() async throws {
+        let dir = Self.uniqueUploadsDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let app = Application(router: try setup(password: "pw", uploadsDir: dir).router())
+        try await app.test(.router) { client in
+            let cookie = try await login(client, password: "pw")
+            let result = try await upload(client, cookie: cookie, filename: "gone.txt", bytes: "bye")
+            var headers = sameOrigin
+            headers[.cookie] = cookie
+            try await client.execute(uri: "/api/shares/\(result.id)/withdraw", method: .post, headers: headers) { response in
+                #expect(response.status == .ok)
+            }
+            try await client.execute(uri: "/api/shares/\(result.id)/download", method: .get,
+                                     headers: [.cookie: cookie]) { response in
+                #expect(response.status == .notFound)
+            }
+        }
+    }
+
+    @Test func downloadingATextShareIs404() async throws {
+        let app = Application(router: try setup(password: "pw").router())
+        try await app.test(.router) { client in
+            let cookie = try await login(client, password: "pw")
+            let id = try await shareText(client, cookie: cookie, text: "just text")
+            try await client.execute(uri: "/api/shares/\(id)/download", method: .get,
+                                     headers: [.cookie: cookie]) { response in
+                #expect(response.status == .notFound)
+            }
+        }
+    }
+
     @Test func wrongPasswordIsRejectedThenRateLimited() async throws {
         let app = Application(router: try setup(password: "correct").router())
         try await app.test(.router) { client in

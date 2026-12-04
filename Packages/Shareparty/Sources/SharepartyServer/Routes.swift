@@ -140,6 +140,35 @@ struct Routes: Sendable {
             return .init(status: .created, response: APILogEntry(entry))
         }
 
+        // Download an uploaded file (CONCEPT.md "Download in the browser"). The file is served only
+        // through the share id, never a path, always as an attachment so it can't run in the browser.
+        // This is the simple, whole-file download; byte ranges / resuming are v0.2.
+        protected.get("/api/shares/:id/download") { _, context -> Response in
+            let id = try Self.shareID(context)
+            guard let share = try await store.share(id), share.kind == .upload,
+                  share.revokedAt == nil, let path = share.storedPath,
+                  FileManager.default.fileExists(atPath: path) else {
+                throw HTTPError(.notFound)
+            }
+            let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber)?.intValue
+            _ = try? await store.record(Event(shareId: id, action: .downloaded,
+                                              deviceId: context.authDeviceId, ip: context.clientIP))
+
+            let body = ResponseBody(contentLength: size) { writer in
+                let handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+                defer { try? handle.close() }
+                while let chunk = try handle.read(upToCount: 64 * 1024), !chunk.isEmpty {
+                    try await writer.write(ByteBuffer(bytes: chunk))
+                }
+                try await writer.finish(nil)
+            }
+            return Response(
+                status: .ok,
+                headers: [.contentType: share.contentType ?? "application/octet-stream",
+                          .contentDisposition: Self.attachment(share.title ?? "download")],
+                body: body)
+        }
+
         // Withdraw a share (CONCEPT.md "Activity log … withdraw"): marks it revoked and logs the event.
         // For an upload, the stored file is deleted too and a `purged` event is logged.
         protected.post("/api/shares/:id/withdraw") { _, context -> APILogEntry in
@@ -173,6 +202,16 @@ struct Routes: Sendable {
             throw HTTPError(.badRequest, message: "invalid share id")
         }
         return id
+    }
+
+    /// A `Content-Disposition: attachment` value with both an ASCII fallback name and an RFC 5987
+    /// UTF-8 name, so non-ASCII file names survive.
+    private static func attachment(_ name: String) -> String {
+        let ascii = String(name.unicodeScalars.map { scalar -> Character in
+            (scalar.isASCII && scalar != "\"" && scalar != "\\" && scalar.value >= 0x20) ? Character(scalar) : "_"
+        })
+        let encoded = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ascii
+        return "attachment; filename=\"\(ascii)\"; filename*=UTF-8''\(encoded)"
     }
 }
 

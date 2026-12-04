@@ -237,7 +237,7 @@ Three stages. v0.1 is already useful day to day: text and uploads from the Windo
 
 - [ ] Dropping onto the menu bar icon creates a file reference (bookmark)
 - [ ] Share Extension: entry in the Share menu, hand-off to the app via App Group
-- [ ] Download in the browser, streamed, with range support for resuming
+- [~] Download in the browser, streamed — basic whole-file download landed in v0.1 (`GET /api/shares/:id/download`, `Content-Disposition: attachment`, served only by share id, `downloaded` event logged). Still open for v0.2: **HTTP range support for resuming** — advertise `Accept-Ranges: bytes`, parse the `Range` request header, answer with `206 Partial Content` + `Content-Range` and seek to the requested offset, handle `If-Range` and unsatisfiable ranges (`416`). Also conditional requests (`ETag`/`Last-Modified`) and returning `410 Gone` for a withdrawn upload instead of `404`. Simplest path: switch to Hummingbird's `FileIO`/file middleware, which already does ranges and conditionals.
 - [ ] Popover: inbox with drag-out, Reveal in Finder, badge for new items
 - [ ] Launch at login, settings window
 - [ ] **Done when:** a file shared by drop or the Share menu can be downloaded on Windows; after withdrawing it, the same link returns 410
