@@ -124,7 +124,7 @@ public struct SharepartyServer: Sendable {
         return router
     }
 
-    func buildApplication() throws -> some ApplicationProtocol {
+    func buildApplication(onBound: (@Sendable (Int) async -> Void)? = nil) throws -> some ApplicationProtocol {
         let serverBuilder: HTTPServerBuilder
         if let tls = configuration.tls {
             let config = TLSConfiguration.makeServerConfiguration(
@@ -139,12 +139,18 @@ public struct SharepartyServer: Sendable {
         return Application(
             router: router(),
             server: serverBuilder,
-            configuration: .init(address: .hostname(configuration.bindAddress, port: configuration.port))
+            configuration: .init(address: .hostname(configuration.bindAddress, port: configuration.port)),
+            onServerRunning: { channel in
+                // The actual bound port — the one the kernel chose when the configured port is 0.
+                if let port = channel.localAddress?.port { await onBound?(port) }
+            }
         )
     }
 
     /// Runs until the surrounding task is cancelled; Hummingbird shuts down gracefully on cancel.
-    public func run() async throws {
-        try await buildApplication().runService()
+    /// `onBound` is called once the listening socket is up, with the port actually bound — the same as
+    /// the configured port, or the kernel-chosen one when the configuration asked for port 0.
+    public func run(onBound: (@Sendable (Int) async -> Void)? = nil) async throws {
+        try await buildApplication(onBound: onBound).runService()
     }
 }
