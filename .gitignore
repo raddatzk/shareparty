@@ -1,0 +1,16 @@
+.DS_Store
+.build/
+.swiftpm/
+*.xcodeproj/
+xcuserdata/
+DerivedData/
+/build/
+/.idea/
+
+# Spike output: CA private key, certificates, uploads
+/spike/out/
+
+# Signing material (account data, never in git)
+*.p12
+*.p8
+*.provisionprofile

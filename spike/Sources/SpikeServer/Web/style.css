@@ -1,0 +1,107 @@
+:root {
+  color-scheme: light dark;
+  --bg: #eef1f6;
+  --surface: rgba(255, 255, 255, 0.7);
+  --border: rgba(0, 0, 0, 0.08);
+  --text: #1d1d1f;
+  --muted: #6e6e73;
+  --accent: #0a84ff;
+  --pass: #1f9d55;
+  --fail: #d70015;
+  --warn: #b25000;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15161a;
+    --surface: rgba(40, 42, 48, 0.7);
+    --border: rgba(255, 255, 255, 0.1);
+    --text: #f5f5f7;
+    --muted: #a1a1a6;
+    --pass: #32d74b;
+    --fail: #ff453a;
+    --warn: #ff9f0a;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.45 "Segoe UI Variable", "Segoe UI", -apple-system, system-ui, sans-serif;
+}
+
+main { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { margin: 0 0 4px; font-size: 26px; }
+h2 { margin: 0 0 12px; font-size: 17px; }
+
+.card {
+  margin: 16px 0;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  backdrop-filter: blur(20px) saturate(1.4);
+}
+
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; overflow-wrap: anywhere; }
+
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
+dt { color: var(--muted); }
+dd { margin: 0; }
+
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+
+button, .button {
+  display: inline-block;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+textarea {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.drop {
+  display: block;
+  padding: 28px;
+  border: 2px dashed var(--border);
+  border-radius: 14px;
+  text-align: center;
+  color: var(--muted);
+  cursor: pointer;
+}
+.drop.over { border-color: var(--accent); color: var(--accent); }
+.drop input { display: none; }
+
+.list { display: grid; gap: 8px; margin-top: 12px; }
+.item { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; }
+.item pre { margin: 0; white-space: pre-wrap; font: inherit; }
+.item button { justify-self: start; }
+progress { width: 100%; }
+
+.badge { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); }
+.badge.ok { color: var(--pass); }
+.badge.warn { color: var(--warn); }
+
+.results { margin: 0; padding-left: 18px; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; }
+.results .pass { color: var(--pass); }
+.results .fail { color: var(--fail); }
+
+.offscreen { position: fixed; left: -9999px; top: 0; }

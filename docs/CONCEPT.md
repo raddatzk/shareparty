@@ -1,0 +1,281 @@
+# shareparty – Concept & Vision
+
+4 Dec 2026 · Kevin Raddatz
+
+## Vision & goal
+
+shareparty is a small menu bar app for macOS 27. It turns the Mac into a hub for exchanging files and text: other devices only need a browser, and nothing gets installed on them.
+
+**Problem:** There is no simple way to move files and text between the Mac and a locked-down Windows laptop. Nothing may be installed on Windows, but a browser is always there.
+
+**Idea:** The Mac hosts a small HTTPS server with a web UI. Every share goes through the Mac, and every action lands in an activity log: what was shared, by whom, who picked it up, and when.
+
+### Principles
+
+- A browser is enough on the guest; installs or certificate imports are optional.
+- The Mac stays the single source: any content can be withdrawn at any time.
+- Native Mac UX in the Liquid Glass style, sharing by drag and drop onto the menu bar icon.
+- Built primarily for personal use: one user, one Mac, a few devices on the same network.
+
+### Non-goals (for now)
+
+- No access from the internet, no cloud, no relay server. **Revised after the spike (4 Dec 2026):** on a corporate laptop with a forced full-tunnel VPN (GlobalProtect/Prisma Access) the local network is unreachable, so the LAN-only path cannot serve that device at all. An opt-in internet path stays out of the default, but is offered as a fallback — see "Setup and reachability" and "Reachability and the internet path".
+- No folder sync, no replacement for Dropbox or OneDrive.
+- No multi-user management and no permission model beyond "signed in or not".
+- No App Store distribution: the app ships through a personal Homebrew tap and runs without a sandbox. Only the Share Extension is sandboxed.
+
+## Use cases
+
+shareparty has three ways to share. All three end up as an entry in the activity log and can be withdrawn there.
+
+| Flow | Starts on | How | Result |
+| --- | --- | --- | --- |
+| Offer a file from the Mac | Mac | Drop onto the menu bar icon, or the Share menu | The Mac stores only a reference (bookmark), no copy. Other devices download the file in the browser. |
+| Upload a file to the Mac | Other device | Drop zone or file picker in the browser | The file lands in the inbox folder on the Mac and shows up in the menu bar popover. |
+| Share text | Mac or other device | Text field in the popover or the browser; on the Mac also from the clipboard | The text appears in the log; one click copies it to the clipboard. |
+
+### Activity log
+
+The log is the central view and looks the same in the browser and the popover. Each row shows content · uploader · downloader · timestamp.
+
+- **Content:** file name with size and type, or the first lines of a text.
+- **Uploader:** device name (e.g. "MacBook", "HP laptop") and IP.
+- **Downloader:** every download or copy as its own entry, with device and time.
+- **Timestamp:** when it was shared and when it was last picked up.
+
+**Withdraw:** Any entry can be withdrawn at any time. It stays greyed out in the history, and a download then returns `410 Gone`. Optionally an uploaded file is also deleted from the Mac; a file reference never deletes the original file.
+
+**Picking up on the Mac:** Uploaded files appear in the popover and can be dragged out, revealed in Finder or opened from there. A click copies text to the clipboard, just like in the browser.
+
+## UX
+
+On the Mac, shareparty lives only in the menu bar. Other devices see a single web page. Both surfaces show the same activity log.
+
+### Menu bar icon
+
+- **Drop a file:** The icon accepts files by drag and drop. Technically, the button of an `NSStatusItem` is an `NSView` that accepts drops via `registerForDraggedTypes([.fileURL])` (Dropover and Yoink do the same). SwiftUI's `MenuBarExtra` gives no access to it, so the status item is AppKit.
+- **Feedback:** The icon highlights while a file hovers over it. After the drop a checkmark appears briefly, and the link can be put on the clipboard (optional).
+- **Badge:** A dot on the icon marks new uploads or text that haven't been looked at yet.
+- **Status:** When the server is stopped, the icon is greyed out.
+
+### Popover (Liquid Glass)
+
+Clicking the icon opens an `NSPopover` with SwiftUI content in the Liquid Glass style (`glassEffect`, `GlassEffectContainer`, system materials instead of custom colors).
+
+- **Header:** Server address (`https://<name>.local:8443`) with a copy button and QR code, server on/off toggle.
+- **Inbox:** New uploads at the top, draggable out of the popover, plus "Reveal in Finder" and "Open".
+- **Text:** A field to share text, a "Share clipboard" button.
+- **Activity log:** Compact list; swipe or context menu to withdraw.
+- **Settings:** Separate window with port, inbox folder, password, certificate, launch at login (`SMAppService`).
+
+### Sharing from other apps
+
+1. **Share Extension (v0.2):** A "shareparty" entry in the Share menu of Finder and other apps. The extension is its own sandboxed target, signed with the developer account. It passes the file URL to the app through an App Group, and the app creates the reference from it. There is no Finder service as an interim step.
+2. **URL scheme:** `shareparty://share?path=…` as a back door for Shortcuts and scripts.
+
+### Web UI
+
+A single page, optimized for Edge and Chrome on Windows:
+
+- At the top, a drop zone for files and a text field with a "Share" button.
+- Below it, the activity log as a feed, newest first, updated live.
+- A download button per file, a copy button per text, "Withdraw" per entry.
+- On first login the browser picks a device name, which then appears in the log.
+- The look follows Liquid Glass (`backdrop-filter`, rounded surfaces) and the system's light/dark mode.
+
+### Setup and reachability
+
+The spike showed that the hardest part is not the app but whether the two devices can reach each other at all. So the setup walks the user through that check instead of assuming the LAN works:
+
+1. **Start the server and show the addresses.** The popover lists every address the Mac is reachable on (`https://<name>.local:8443` and each LAN IP), with a QR code.
+2. **Test from the other device.** The user opens one of those addresses in the browser on the other device. A short, content-free reachability check (just "you reached the Mac", no shares involved) confirms the path, and the activity shows the hit.
+3. **If the LAN path fails, offer the internet path.** When the other device cannot reach the Mac on the LAN — typical behind a forced corporate VPN with no local-network access — the app suggests the optional internet path (see below) and walks through enabling it, then asks the user to test the public URL on the other device the same way.
+
+This turns the biggest risk into a guided, early check: the user finds out in the first minute whether the LAN works, and gets a concrete fallback if it does not, rather than a dead end.
+
+### Reachability and the internet path
+
+For devices that cannot be reached on the LAN, shareparty offers an **opt-in internet path** built on [Tailscale Funnel](https://tailscale.com/kb/1223/funnel). It is off by default and never required for LAN use.
+
+Why Tailscale Funnel rather than a custom relay (spike result, 4 Dec 2026):
+
+- **It just works through the corporate tunnel.** From the test laptop, Edge reached the funnel URL through GlobalProtect; `*.ts.net` was not blocked, and outbound HTTPS is not tunneled away like the local subnet is.
+- **A valid, trusted certificate.** Tailscale terminates TLS with a public Let's Encrypt certificate for `<host>.<tailnet>.ts.net`, so the whole CA-import problem on Windows disappears, and the browser is in a secure context — the clipboard API works, not just the fallback.
+- **TLS ends on the Mac's network edge, not at a third party.** The funnel proxies to the local server; Tailscale forwards the encrypted stream. (Note: this still routes through Tailscale's ingress — acceptable for personal use, to be stated plainly to the user.)
+- **No code to host or maintain.** A custom relay would mean hosting, an outbound connection from the Mac, and end-to-end encryption so a compromised relay cannot tamper with the page's JS. Funnel avoids all of that.
+
+Consequences for the design:
+
+- **The login is now a hard prerequisite, not a nicety.** Within ~2 minutes of the funnel going live in the spike, automated scanners were probing it. No internet exposure without the v0.1 login (and ideally pairing from v0.3).
+- **Behind the funnel the client IP is lost** (the server sees `127.0.0.1`), so the activity log leans on the device name chosen at login, not the IP. The data model already keys the log on the device, so this is a display detail.
+- **The local CA stays** for pure-LAN use; on the funnel path Tailscale's certificate is used instead, so no CA import is needed there.
+- Setup only ever *suggests* this; enabling Tailscale and the funnel is the user's explicit choice, with the exposure spelled out.
+
+## Architecture & tech stack
+
+shareparty is a single app without a sandbox. The server and the menu bar run in the same process and use the same service layer.
+
+The browser talks to the server over HTTPS only. The popover and the Share Extension call the service layer directly.
+
+| Component | Choice | Why |
+| --- | --- | --- |
+| Project | Xcode project via XcodeGen, target macOS 27, no sandbox, `LSUIElement` | Share Extension target and Developer ID signing from the start; only the extension is sandboxed |
+| UI | AppKit (`NSStatusItem`, `NSPopover`) with SwiftUI content | Dropping onto the icon needs AppKit; Liquid Glass comes through SwiftUI |
+| HTTP server | Hummingbird 2 (SwiftNIO) with TLS via NIOSSL | async/await, streamed uploads and downloads, SSE; dependency-free alternative: FlyingFox |
+| Certificates | swift-certificates and swift-crypto | X.509 and keys directly in Swift, no OpenSSL command line |
+| Database | SQLite via GRDB | Migrations and change observation for the UI |
+| Web UI | HTML, CSS and vanilla JS as a bundle resource | No build step, strict CSP without inline script |
+| Storage locations | DB in `~/Library/Application Support/shareparty`, uploads in `~/Downloads/shareparty`, secrets in the Keychain | Inbox folder configurable in settings |
+
+### Distribution via Homebrew
+
+shareparty ships as a cask through a personal Homebrew tap (`brew install --cask <user>/tap/shareparty`). Signed and notarized, the app runs without a Gatekeeper warning, even on a managed Mac.
+
+1. A `v*` tag triggers a GitHub Actions workflow on a macOS runner that builds the app.
+2. Signing with "Developer ID Application" and the Hardened Runtime. The certificate and an App Store Connect API key are stored as repository secrets.
+3. Notarization with `notarytool`, then `stapler staple`.
+4. The zip or DMG is attached to the GitHub release as an asset.
+5. A final job updates the version and sha256 in the tap's cask, by commit or pull request.
+
+Updates go through `brew upgrade`. A separate updater such as Sparkle isn't needed for now.
+
+## Data model & HTTP API
+
+The model separates the shared content (`Share`) from everything that happens to it (`Event`). The activity log is simply the event list, grouped by share.
+
+### Tables (SQLite)
+
+| Table | Fields | Notes |
+| --- | --- | --- |
+| `share` | id (UUID), kind (fileRef / upload / text), title, text, bookmark (blob), storedPath, size, contentType, originDeviceId, createdAt, revokedAt | bookmark only for fileRef, storedPath only for upload, text only for text |
+| `event` | id, shareId, action (shared / downloaded / copied / revoked / purged), deviceId, ip, userAgent, at | Append-only, never modified |
+| `device` | id, name, kind (mac / browser), firstSeen, lastSeen | The Mac itself is a fixed device |
+| `session` | id (random, 256 bits, stored only as a hash), deviceId, createdAt, expiresAt, lastUsedAt | Sliding expiry, e.g. 30 days |
+
+- Downloads and copies show up in the log as `downloaded` and `copied` events. The browser reports "copied" itself after writing to the clipboard.
+- A file reference is resolved through its bookmark on every download. If the file is gone, the entry shows "no longer available".
+- Uploads first land as a temporary file and are moved to the inbox folder only once fully received. Duplicate names get a suffix.
+
+### Endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/` | Web UI (static, from the app bundle) |
+| POST | `/api/login` | User, password and device name; sets the session cookie |
+| POST | `/api/logout` | End the session |
+| GET | `/api/shares` | All shares with their events, newest first |
+| POST | `/api/shares/text` | Share text |
+| PUT | `/api/shares/upload` | Upload a file, streamed, name in the `X-Filename` header |
+| GET | `/api/shares/{id}/download` | Download a file, writes a `downloaded` event |
+| POST | `/api/shares/{id}/copied` | Reports "text copied", writes a `copied` event |
+| DELETE | `/api/shares/{id}` | Withdraw; with `?purge=true` an upload is deleted too |
+| GET | `/api/events` | Server-Sent Events for live updates |
+
+The Mac app uses the same service layer as the API internally, without HTTP. That keeps the log identical on both sides.
+
+## Security
+
+From v0.1 on, everything runs over HTTPS with a self-generated certificate, plus a login for one user. Pairing comes later and replaces only the login, not TLS.
+
+### Pairing vs. TLS
+
+These are two different security goals:
+
+- **Login or pairing** answers who may access the server (authentication).
+- **TLS** makes sure nobody on the network can read or tamper with the content (confidentiality, integrity).
+
+So pairing replaces the password login, not TLS. Without TLS, a pairing code would cross the network in plain text just like a password. Verifying the certificate through the pairing code (say, a fingerprint comparison) doesn't work in the browser, because web pages can't pin certificates.
+
+### TLS with a local CA
+
+1. On first launch, the app creates its own local CA (P-256) and uses it to issue a server certificate. The SANs are `<hostname>.local` and the current LAN IPs.
+2. When the IP changes, only the server certificate is reissued. The CA stays.
+3. Private keys live in the Keychain.
+4. Without an import, the browser shows a warning once, which you accept.
+5. To get rid of the warning, import the CA certificate on Windows into your own user store ("Trusted Root Certification Authorities"). This usually works without admin rights but can be blocked by group policy. Whether it is allowed on the HP laptop is still open and will be tested in the spike. Settings show the CA fingerprint for verification.
+
+### Login and session
+
+- One user. The password is hashed with Argon2id and the hash is stored in the Keychain. Parameters are at least the OWASP recommendation (19 MiB memory, 2 iterations, parallelism 1), and can be higher on the Mac.
+- Per-IP rate limit with increasing delays after failed attempts.
+- Session cookie `__Host-sp_session` with `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`.
+- All state-changing requests also check the `Origin` header (CSRF).
+- Changing the password ends all sessions. There is also a "Sign out everywhere" action. Signing out single devices adds little with a shared password, because any device can sign right back in with it.
+
+### Hardening
+
+- Strict CSP (`default-src 'self'`, no inline script), `X-Content-Type-Options: nosniff`.
+- Downloads always use `Content-Disposition: attachment`, so uploaded HTML never runs in the browser.
+- Text is rendered only via `textContent`, never as HTML.
+- Upload file names are sanitized. Downloads go only through the share ID, never through a path.
+- The server listens only on LAN interfaces, not on VPN tunnels (configurable). The maximum upload size is configurable.
+- Passwords, session IDs and cookies never end up in the log.
+
+### Later: pairing
+
+The menu bar shows a 6-digit code that is valid for 2 minutes. Entering it in the browser yields a long-lived device token instead of a password session. Only with pairing does revoking single devices pay off: a paired device knows no password and can't come back on its own after being revoked.
+
+## Roadmap
+
+Three stages. v0.1 is already useful day to day: text and uploads from the Windows laptop to the Mac, all encrypted and logged.
+
+### v0.1 – Server, web UI, log
+
+- [ ] Xcode project (macOS 27), app without a Dock icon (`LSUIElement`), basic status item with popover
+- [ ] Create a local CA and server certificate, keys in the Keychain, HTTPS server starts with the app
+- [ ] Login for one user (Argon2id), session cookie, rate limit, device name on first login
+- [ ] Share and copy text, in the browser and the popover
+- [ ] Upload from the browser into the inbox folder, streamed, with progress
+- [ ] Activity log with live updates (SSE) and withdraw
+- [ ] Release pipeline: GitHub Actions builds, signs and notarizes, and updates the cask in the Homebrew tap
+- [ ] **Done when:** the app is installed on the Mac via `brew install --cask`, and Edge on the HP laptop can send text and a 1 GB file to the Mac, both logged correctly
+
+### v0.2 – Offer files from the Mac and Share Extension
+
+- [ ] Dropping onto the menu bar icon creates a file reference (bookmark)
+- [ ] Share Extension: entry in the Share menu, hand-off to the app via App Group
+- [ ] Download in the browser, streamed, with range support for resuming
+- [ ] Popover: inbox with drag-out, Reveal in Finder, badge for new items
+- [ ] Launch at login, settings window
+- [ ] **Done when:** a file shared by drop or the Share menu can be downloaded on Windows; after withdrawing it, the same link returns 410
+
+### v0.3 – Convenience and security
+
+- [ ] Pairing code as an alternative to the password, revoking single devices
+- [ ] QR code in the popover, Bonjour name `shareparty.local`
+- [ ] Optional expiry per share, automatic cleanup of old uploads
+- [ ] Setup reachability check (content-free test from the other device), and the opt-in internet path via Tailscale Funnel when the LAN is unreachable — see "Setup and reachability"
+
+## Open questions & risks
+
+The biggest risk isn't the technology but the environment: the corporate network and corporate policy can stop shareparty before a single line of code runs.
+
+| Risk | What can happen | Mitigation |
+| --- | --- | --- |
+| Corporate policy | Exchanging data between devices, or running a server on the work Mac, isn't allowed (DLP) | Clarify with IT before use |
+| MDM on the Mac | Incoming connections are blocked even though the app is signed and notarized | Test early with a minimal server |
+| Network | Client isolation on the corporate Wi-Fi or a VPN keeps the devices from seeing each other | Test early; the UI shows reachable addresses |
+| CA import on Windows | Importing into the user certificate store is blocked by group policy | Test in the spike; otherwise the one-time warning per browser remains |
+| Clipboard in the browser | `navigator.clipboard` needs a secure context; whether that holds after accepting a certificate warning is unclear | Test in Edge, fallback `document.execCommand('copy')` |
+| `.local` names | The Windows laptop can't resolve `<hostname>.local` on the corporate network | Always show the IP too, both in the certificate |
+| File access (TCC) | When downloading a reference from Desktop, Documents or Downloads, macOS asks for access or denies it | Check behavior with bookmarks; if needed, point to the permission in System Settings |
+
+### Still to decide
+
+- [ ] Test: can the CA certificate be imported into the user store on the HP laptop?
+- [ ] How long are texts and uploads kept (forever, expiry date, cleanup after X days)?
+- [ ] Upload size limit and location of the inbox folder
+- [ ] Argon2id library: Swift-Sodium (libsodium) or the reference implementation as an SPM target?
+- [ ] HTTP server: Hummingbird 2 or FlyingFox (see Architecture)
+- [ ] Should withdrawing an upload delete the file by default?
+- [ ] Pick the bundle ID and App Group name
+
+## Notes for building with Claude Code
+
+Start with a small spike against the risks. Only then build the actual scaffold.
+
+1. **Spike first:** A minimal HTTPS server on the Mac with a self-signed certificate and a test page with an upload and a copy button. Open it from Edge on the HP laptop, and try importing the CA certificate into the Windows user store. This shows early whether the network, MDM, certificate and clipboard cooperate. Results: [spike/SPIKE.md](../spike/SPIKE.md).
+2. **Generate the project from text:** Generate the Xcode project with XcodeGen from a `project.yml`. Claude Code then edits YAML instead of `.pbxproj`, and builds run through `xcodebuild`.
+3. **Core as a local Swift package:** `SharepartyCore` (models, store, services, certificates) and `SharepartyServer` (routes) run without the app target and can be tested quickly with `swift test`. The app target contains only AppKit/SwiftUI.
+4. **Write down conventions:** Swift 6 with strict concurrency, `@Observable` for UI state, the store as an actor, tests with Swift Testing. This goes into a [CLAUDE.md](../CLAUDE.md) in the repo.
+5. **Hand over this concept:** This file. The roadmap checklists serve as the task list.

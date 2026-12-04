@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>shareparty spike</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>shareparty spike</h1>
+      <p class="muted">Test page for the risks in docs/CONCEPT.md. Every result is also printed in the Mac's terminal.</p>
+    </header>
+
+    <section class="card">
+      <h2>1 · Environment</h2>
+      <dl id="env"></dl>
+    </section>
+
+    <section class="card">
+      <h2>2 · Certificate</h2>
+      <p>Server address(es): <span id="urls" class="mono"></span></p>
+      <p>CA: <span id="ca-name" class="mono"></span></p>
+      <p>SHA-256 fingerprint:<br><span id="fingerprint" class="mono small"></span></p>
+      <p><a class="button" href="/ca.crt" download>Download CA certificate</a></p>
+      <details>
+        <summary>Import on Windows (user store, no admin)</summary>
+        <ol>
+          <li>Open the downloaded <span class="mono">shareparty-spike-ca.crt</span> → <em>Install Certificate…</em></li>
+          <li>Store location: <em>Current User</em> → Next.</li>
+          <li><em>Place all certificates in the following store</em> → Browse → <em>Trusted Root Certification Authorities</em>.</li>
+          <li>Finish; confirm the security warning after comparing the fingerprint with the one above.</li>
+          <li>Restart Edge completely, then reload this page: the warning should be gone.</li>
+        </ol>
+        <p class="muted">Alternative: <span class="mono">certmgr.msc</span> → Trusted Root Certification Authorities → Certificates → All Tasks → Import.</p>
+      </details>
+    </section>
+
+    <section class="card">
+      <h2>3 · Clipboard</h2>
+      <p class="muted">Each button copies a fixed test string with one method. Paste it somewhere to check.</p>
+      <div class="row">
+        <button id="copy-api">Clipboard API</button>
+        <button id="copy-exec">execCommand fallback</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>4 · Upload to the Mac</h2>
+      <label id="drop" class="drop">
+        <input id="file" type="file" multiple>
+        <span>Drop files here or click to choose</span>
+      </label>
+      <div id="progress" class="list"></div>
+    </section>
+
+    <section class="card">
+      <h2>5 · Share text</h2>
+      <textarea id="text" rows="3" placeholder="Some text for the Mac"></textarea>
+      <div class="row"><button id="share">Share</button></div>
+      <div id="texts" class="list"></div>
+    </section>
+
+    <section class="card">
+      <h2>6 · Download from the Mac</h2>
+      <div class="row">
+        <a class="button" href="/test-download?mb=100" download>100 MiB test file</a>
+        <a class="button" href="/test-download?mb=1024" download>1 GiB test file</a>
+      </div>
+      <div id="uploads" class="list"></div>
+    </section>
+
+    <section class="card">
+      <h2>7 · Results</h2>
+      <p>Live updates (SSE): <span id="sse" class="badge">connecting…</span></p>
+      <ul id="results" class="results"></ul>
+    </section>
+  </main>
+</body>
+</html>
