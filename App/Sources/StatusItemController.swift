@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import SwiftUI
 
 /// The menu bar presence: an AppKit `NSStatusItem` whose click opens an `NSPopover` with SwiftUI
@@ -38,13 +39,14 @@ final class StatusItemController {
 
         popover.behavior = .transient
         popover.contentViewController = NSHostingController(rootView: PopoverView(server: server))
+
+        observeBadge()
     }
 
     /// Opens the popover programmatically, e.g. on first launch so the setup card is visible.
     func showPopover() {
         guard let button = statusItem.button, !popover.isShown else { return }
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        popover.contentViewController?.view.window?.makeKey()
+        open(from: button)
     }
 
     @objc private func togglePopover() {
@@ -52,8 +54,29 @@ final class StatusItemController {
         if popover.isShown {
             popover.performClose(nil)
         } else {
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            popover.contentViewController?.view.window?.makeKey()
+            open(from: button)
         }
+    }
+
+    private func open(from button: NSStatusBarButton) {
+        server.markSeen()
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
+    }
+
+    /// Redraws the unseen-items badge whenever it changes. `withObservationTracking` fires once, so it
+    /// re-arms itself after each change (CONCEPT.md "Popover … badge for new items").
+    private func observeBadge() {
+        withObservationTracking {
+            updateBadge(server.unseenCount)
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.observeBadge() }
+        }
+    }
+
+    private func updateBadge(_ count: Int) {
+        guard let button = statusItem.button else { return }
+        button.title = count > 0 ? " \(count)" : ""
+        button.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
     }
 }

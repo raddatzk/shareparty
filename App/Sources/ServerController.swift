@@ -22,19 +22,38 @@ final class ServerController {
         case failed(String)
     }
 
-    /// A recent text share, enough for the popover to show it and offer withdraw/copy.
-    struct RecentShare: Identifiable, Equatable {
+    /// A recent share for the popover inbox: text to copy, or a file to reveal, drag out and withdraw.
+    struct RecentItem: Identifiable, Equatable {
+        enum Content: Equatable {
+            case text(String)
+            case file(name: String, size: Int64?, path: String?)
+        }
         let id: UUID
-        let text: String
+        let content: Content
         let revoked: Bool
+
+        var isFile: Bool { if case .file = content { return true } else { return false } }
+        /// The on-disk file for a file share, when it still exists (for Reveal in Finder / drag-out).
+        var fileURL: URL? {
+            guard case let .file(_, _, path) = content, let path,
+                  FileManager.default.fileExists(atPath: path) else { return nil }
+            return URL(fileURLWithPath: path)
+        }
     }
 
     private(set) var state: State = .stopped
     private(set) var addresses: [String] = []
     private(set) var fingerprint: String = ""
-    private(set) var recentShares: [RecentShare] = []
+    private(set) var recentItems: [RecentItem] = []
+    /// Number of shares that have appeared since the popover was last opened — drawn as a badge on the
+    /// status item so received files are noticed without opening it.
+    private(set) var unseenCount: Int = 0
     /// True until the Mac owner has set the password that remote browsers log in with.
     private(set) var needsSetup: Bool
+
+    /// Share ids already shown to the user; anything outside this set counts towards `unseenCount`.
+    /// `nil` until the first refresh, so the items already present at launch are treated as seen.
+    @ObservationIgnored private var seenIDs: Set<UUID>?
 
     /// The HTTPS port. Chosen once at first launch and kept (CONCEPT.md "Setup and reachability"): a
     /// fixed well-known port would clash with the spike and other services, but the URL still has to
@@ -176,12 +195,55 @@ final class ServerController {
         }
     }
 
+    /// Marks everything currently in the inbox as seen and clears the badge. Called when the popover
+    /// opens.
+    func markSeen() {
+        seenIDs = Set(recentItems.map(\.id))
+        unseenCount = 0
+    }
+
     private func refresh() async {
         guard let store else { return }
         let entries = (try? await store.log()) ?? []
-        recentShares = entries.compactMap { entry in
-            guard entry.share.kind == .text, let text = entry.share.text else { return nil }
-            return RecentShare(id: entry.share.id, text: text, revoked: entry.share.revokedAt != nil)
+        recentItems = entries.map { entry in
+            let share = entry.share
+            let revoked = share.revokedAt != nil
+            switch share.kind {
+            case .text:
+                return RecentItem(id: share.id, content: .text(share.text ?? ""), revoked: revoked)
+            case .upload, .fileRef:
+                return RecentItem(id: share.id,
+                                  content: .file(name: share.title ?? "file", size: share.size,
+                                                 path: Self.localPath(for: share)),
+                                  revoked: revoked)
+            }
+        }
+
+        // Badge: count shares not yet seen. The first refresh primes the seen set so pre-existing
+        // items don't light up the badge at launch.
+        let currentIDs = Set(recentItems.map(\.id))
+        if let seen = seenIDs {
+            unseenCount = currentIDs.subtracting(seen).count
+        } else {
+            seenIDs = currentIDs
+            unseenCount = 0
+        }
+    }
+
+    /// The on-disk path a file share serves from: the stored copy for an upload, or the bookmark
+    /// resolved back to the original for a reference. The app is not sandboxed, so a plain bookmark
+    /// resolves without security-scoped access.
+    private static func localPath(for share: Share) -> String? {
+        switch share.kind {
+        case .upload:
+            return share.storedPath
+        case .fileRef:
+            guard let data = share.bookmark else { return nil }
+            var stale = false
+            return (try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil,
+                             bookmarkDataIsStale: &stale))?.path
+        case .text:
+            return nil
         }
     }
 
