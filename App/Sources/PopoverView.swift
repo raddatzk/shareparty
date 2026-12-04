@@ -23,6 +23,7 @@ struct PopoverView: View {
             } else if server.isRunning {
                 addressSection
                 shareSection
+                inboxSection
             }
 
             Divider()
@@ -101,19 +102,29 @@ struct PopoverView: View {
                 Button("Share", action: send)
                     .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+        }
+    }
 
-            if !server.recentItems.isEmpty {
-                Divider()
-                HStack {
-                    Text("Inbox").font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Text("Drop files on the menu bar icon to share them")
-                        .font(.caption2).foregroundStyle(.tertiary)
-                }
-                ForEach(server.recentItems.prefix(6)) { item in
-                    InboxRow(item: item, server: server)
+    /// The recent-shares inbox. Scrolls within a capped height so the header, addresses and share
+    /// field above it always stay visible — otherwise a long list pushes the popover past the screen
+    /// and the top (status and reachable URLs) gets clipped.
+    @ViewBuilder private var inboxSection: some View {
+        if !server.recentItems.isEmpty {
+            Divider()
+            HStack {
+                Text("Inbox").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Text("Drop files on the menu bar icon to share them")
+                    .font(.caption2).foregroundStyle(.tertiary)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(server.recentItems.prefix(50)) { item in
+                        InboxRow(item: item, server: server)
+                    }
                 }
             }
+            .frame(maxHeight: 220)
         }
     }
 
