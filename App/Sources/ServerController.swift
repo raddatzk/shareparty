@@ -219,6 +219,21 @@ final class ServerController {
         }
     }
 
+    /// Hard-deletes a share from the popover: removes it and its events from the log entirely, and for
+    /// an upload also deletes the stored file. A `.fileRef` only drops the reference — the original file
+    /// is never touched. This is the Mac owner's destructive action (CONCEPT.md note on the deviation
+    /// from the always-logged principle); a remote browser can only withdraw.
+    func delete(_ id: UUID) {
+        guard let store else { return }
+        Task {
+            if let share = try? await store.delete(id),
+               share.kind == .upload, let path = share.storedPath {
+                Uploads.removeStoredFile(at: path)
+            }
+            await refresh()
+        }
+    }
+
     /// Marks everything currently in the inbox as seen and clears the badge. Called when the popover
     /// opens.
     func markSeen() {

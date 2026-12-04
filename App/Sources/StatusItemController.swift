@@ -13,6 +13,7 @@ final class StatusItemController {
     private let popover = NSPopover()
     private let server: ServerController
     private lazy var settingsWindow = SettingsWindowController(server: server)
+    private lazy var activityWindow = ActivityWindowController(server: server)
 
     init(server: ServerController) {
         self.server = server
@@ -40,7 +41,9 @@ final class StatusItemController {
 
         popover.behavior = .transient
         popover.contentViewController = NSHostingController(
-            rootView: PopoverView(server: server, openSettings: { [weak self] in self?.openSettings() }))
+            rootView: PopoverView(server: server,
+                                  openSettings: { [weak self] in self?.openSettings() },
+                                  openActivity: { [weak self] in self?.openActivity() }))
 
         observeStatus()
     }
@@ -49,6 +52,12 @@ final class StatusItemController {
     private func openSettings() {
         popover.performClose(nil)
         settingsWindow.show()
+    }
+
+    /// Closes the transient popover and brings the full activity window to the front.
+    private func openActivity() {
+        popover.performClose(nil)
+        activityWindow.show()
     }
 
     /// Opens the popover programmatically, e.g. on first launch so the setup card is visible.

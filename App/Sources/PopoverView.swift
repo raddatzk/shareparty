@@ -7,6 +7,8 @@ struct PopoverView: View {
     let server: ServerController
     /// Opens the Settings window (owned by the status-item controller, since the popover is transient).
     var openSettings: () -> Void = {}
+    /// Opens the full activity window with every share (the popover only shows the latest few).
+    var openActivity: () -> Void = {}
     @State private var draft = ""
 
     var body: some View {
@@ -120,11 +122,11 @@ struct PopoverView: View {
         }
     }
 
-    /// The recent-shares inbox. Scrolls within a capped height so the header, addresses and share
-    /// field above it always stay visible — otherwise a long list pushes the popover past the screen
-    /// and the top (status and reachable URLs) gets clipped.
+    /// The recent-shares inbox: only the latest few active shares, to keep the menu bar compact. The
+    /// full history (including withdrawn items) lives in the activity window behind "Show all…".
     @ViewBuilder private var inboxSection: some View {
-        if !server.recentItems.isEmpty {
+        let active = server.recentItems.filter { !$0.revoked }
+        if !active.isEmpty {
             Divider()
             HStack {
                 Text("Inbox").font(.caption).foregroundStyle(.secondary)
@@ -132,15 +134,16 @@ struct PopoverView: View {
                 Text("Drop files on the menu bar icon to share them")
                     .font(.caption2).foregroundStyle(.tertiary)
             }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(server.recentItems.prefix(50)) { item in
-                        InboxRow(item: item, server: server)
-                    }
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(active.prefix(5)) { item in
+                    InboxRow(item: item, server: server)
                 }
-                .padding(.trailing, 12) // keep the row buttons clear of the overlay scrollbar
             }
-            .frame(maxHeight: 220)
+            if active.count > 5 || server.recentItems.count > active.count {
+                Button("Show all…") { openActivity() }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+            }
         }
     }
 
@@ -150,10 +153,10 @@ struct PopoverView: View {
     }
 }
 
-/// One row of the popover inbox: a shared text (copy) or a shared file (reveal in Finder, drag out to
-/// Finder or another app), each with withdraw (CONCEPT.md "Popover: inbox with drag-out, Reveal in
-/// Finder").
-private struct InboxRow: View {
+/// One row of the inbox / activity list: a shared text (copy) or a shared file (reveal in Finder, drag
+/// out to Finder or another app). Every row offers Delete (hard-delete); copy/reveal are offered only
+/// while the share is still active. Shared by the popover and the activity window.
+struct InboxRow: View {
     let item: ServerController.RecentItem
     let server: ServerController
 
@@ -162,7 +165,7 @@ private struct InboxRow: View {
             icon
             label
             Spacer(minLength: 4)
-            if !item.revoked { actions }
+            actions
         }
         .padding(.vertical, 2)
     }
@@ -202,28 +205,29 @@ private struct InboxRow: View {
     }
 
     @ViewBuilder private var actions: some View {
-        switch item.content {
-        case .text(let text):
-            Button {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(text, forType: .string)
-            } label: { Image(systemName: "doc.on.doc") }
-                .buttonStyle(.borderless)
-                .help("Copy")
-        case .file:
-            if let url = item.fileURL {
+        if !item.revoked {
+            switch item.content {
+            case .text(let text):
                 Button {
-                    NSWorkspace.shared.activateFileViewerSelecting([url])
-                } label: { Image(systemName: "magnifyingglass") }
+                    copyToPasteboard(text)
+                } label: { Image(systemName: "doc.on.doc") }
                     .buttonStyle(.borderless)
-                    .help("Reveal in Finder")
+                    .help("Copy")
+            case .file:
+                if let url = item.fileURL {
+                    Button {
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    } label: { Image(systemName: "magnifyingglass") }
+                        .buttonStyle(.borderless)
+                        .help("Reveal in Finder")
+                }
             }
         }
         Button(role: .destructive) {
-            server.withdraw(item.id)
-        } label: { Image(systemName: "arrow.uturn.backward") }
+            server.delete(item.id)
+        } label: { Image(systemName: "trash") }
             .buttonStyle(.borderless)
-            .help("Withdraw")
+            .help("Delete")
     }
 
     private func byteCount(_ bytes: Int64) -> String {
