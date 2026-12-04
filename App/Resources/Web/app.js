@@ -165,48 +165,63 @@ async function refresh() {
   }
 }
 
-function uploadFile() {
-  const input = $('file');
-  const file = input.files[0];
-  const error = $('upload-error');
-  error.hidden = true;
-  if (!file) return;
+/// Uploads one File, streaming it to /api/shares/upload with progress. Resolves true on success.
+/// Used by both the file picker and drag-and-drop.
+function upload(file) {
+  return new Promise((resolve) => {
+    const error = $('upload-error');
+    error.hidden = true;
 
-  const xhr = new XMLHttpRequest();
-  xhr.open('POST', '/api/shares/upload');
-  xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
-  xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/shares/upload');
+    xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
+    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
 
-  const prog = $('progress');
-  prog.hidden = false;
-  prog.value = 0;
-  $('upload').disabled = true;
+    const prog = $('progress');
+    prog.hidden = false;
+    prog.value = 0;
+    $('upload').disabled = true;
 
-  xhr.upload.addEventListener('progress', (e) => {
-    if (e.lengthComputable) prog.value = (e.loaded / e.total) * 100;
-  });
-  xhr.addEventListener('load', () => {
-    prog.hidden = true;
-    $('upload').disabled = false;
-    if (xhr.status === 401) { route(); return; }
-    if (xhr.status === 201) {
-      input.value = '';
-      refresh();
-    } else if (xhr.status === 413) {
-      error.textContent = 'That file is too large.';
-      error.hidden = false;
-    } else {
+    xhr.upload.addEventListener('progress', (e) => {
+      if (e.lengthComputable) prog.value = (e.loaded / e.total) * 100;
+    });
+    xhr.addEventListener('load', () => {
+      prog.hidden = true;
+      $('upload').disabled = false;
+      if (xhr.status === 401) { route(); resolve(false); return; }
+      if (xhr.status === 201) {
+        refresh();
+        resolve(true);
+      } else {
+        error.textContent = xhr.status === 413 ? 'That file is too large.' : 'Upload failed.';
+        error.hidden = false;
+        resolve(false);
+      }
+    });
+    xhr.addEventListener('error', () => {
+      prog.hidden = true;
+      $('upload').disabled = false;
       error.textContent = 'Upload failed.';
       error.hidden = false;
-    }
+      resolve(false);
+    });
+    xhr.send(file);
   });
-  xhr.addEventListener('error', () => {
-    prog.hidden = true;
-    $('upload').disabled = false;
-    error.textContent = 'Upload failed.';
-    error.hidden = false;
-  });
-  xhr.send(file);
+}
+
+function uploadFromPicker() {
+  const input = $('file');
+  const file = input.files[0];
+  if (!file) return;
+  upload(file).then((ok) => { if (ok) input.value = ''; });
+}
+
+/// Uploads dropped files one after another, reusing the single progress bar. Stops at the first
+/// failure (the error is already shown).
+async function uploadFiles(files) {
+  for (const file of files) {
+    if (!(await upload(file))) break;
+  }
 }
 
 async function share() {
@@ -224,11 +239,44 @@ async function share() {
   }
 }
 
+/// Lets a file be dropped anywhere on the page to upload it, instead of the browser navigating to it
+/// or dropping its path into the text field. Only reacts to file drags, and only while logged in.
+function setupDragAndDrop() {
+  const isFileDrag = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
+  let depth = 0; // dragenter/leave fire per element; count them so the overlay clears cleanly
+
+  document.addEventListener('dragenter', (e) => {
+    if (!isFileDrag(e) || $('app').hidden) return;
+    e.preventDefault();
+    depth += 1;
+    document.body.classList.add('dragging');
+  });
+  document.addEventListener('dragover', (e) => {
+    if (!isFileDrag(e) || $('app').hidden) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  });
+  document.addEventListener('dragleave', (e) => {
+    if (!isFileDrag(e)) return;
+    depth = Math.max(0, depth - 1);
+    if (depth === 0) document.body.classList.remove('dragging');
+  });
+  document.addEventListener('drop', (e) => {
+    if (!isFileDrag(e)) return;
+    e.preventDefault(); // stop the browser from opening the file / inserting its path
+    depth = 0;
+    document.body.classList.remove('dragging');
+    const files = e.dataTransfer.files;
+    if (!$('app').hidden && files && files.length) uploadFiles(files);
+  });
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   $('login-form').addEventListener('submit', login);
   $('logout').addEventListener('click', logout);
   $('retry').addEventListener('click', route);
   $('share').addEventListener('click', share);
-  $('upload').addEventListener('click', uploadFile);
+  $('upload').addEventListener('click', uploadFromPicker);
+  setupDragAndDrop();
   route();
 });
