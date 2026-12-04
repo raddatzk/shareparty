@@ -92,6 +92,11 @@ struct PopoverView: View {
                     }
                 }
             }
+            if server.contentEncryptionEnabled {
+                Section {
+                    Label("Content encryption on", systemImage: "lock.fill")
+                }
+            }
             if let url = server.funnelURL {
                 Section("From anywhere (Tailscale Funnel)") {
                     Button {

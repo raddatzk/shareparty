@@ -1,4 +1,5 @@
 import AppKit
+import Crypto
 import Foundation
 import Observation
 import SharepartyCore
@@ -84,6 +85,7 @@ final class ServerController {
     @ObservationIgnored private var store: Store?
     @ObservationIgnored private var outboxWatcher: OutboxWatcher?
     @ObservationIgnored private let credentials: Credentials
+    @ObservationIgnored private let contentKeys: ContentKeyStore
     /// Funnel operations run one after another, each waiting for the previous one, so a quick
     /// on/off/on or a restart can never interleave CLI calls.
     @ObservationIgnored private var funnelOperation: Task<Void, Never>?
@@ -94,6 +96,7 @@ final class ServerController {
 
     init() {
         self.credentials = Credentials(store: KeychainSecretStore())
+        self.contentKeys = ContentKeyStore(store: KeychainSecretStore())
         self.needsSetup = ((try? credentials.hasPassword()) ?? false) == false
         // In automatic mode the real port is only known once the server has bound (port 0 until then).
         self.port = Self.portMode == .fixed ? Self.fixedPort : 0
@@ -112,6 +115,7 @@ final class ServerController {
     /// Sets the password remote browsers use, then starts the server. Called from the first-run card.
     func completeSetup(password: String) throws {
         try credentials.setPassword(password)
+        try? contentKeys.provision(password: password)
         needsSetup = false
         start()
     }
@@ -142,7 +146,8 @@ final class ServerController {
                 store: store,
                 web: try Self.bundleWeb(),
                 credentials: credentials,
-                configuration: .init(port: bindPort, tls: identity, uploads: uploads)
+                configuration: .init(port: bindPort, tls: identity, uploads: uploads,
+                                     encryption: Self.loadEncryption(contentKeys))
             )
 
             self.store = store
@@ -284,6 +289,9 @@ final class ServerController {
         guard verifyPassword(current) else { throw SettingsError.wrongCurrentPassword }
         guard new.count >= 8 else { throw SettingsError.passwordTooShort }
         try credentials.setPassword(new)
+        // Keep the browser-facing wrapped content key in step with the new password, so a browser that
+        // logs in with it can still unwrap. The content key itself is unchanged.
+        if (try? contentKeys.hasKey()) == true { try? contentKeys.provision(password: new) }
     }
 
     enum PortMode: String { case fixed, automatic }
@@ -396,6 +404,37 @@ final class ServerController {
         case .text:
             return nil
         }
+    }
+
+    // MARK: - Content encryption
+
+    /// Whether payloads are encrypted on the wire (CONCEPT.md "Content encryption"). Persisted;
+    /// applied at the next (re)start by `loadEncryption`.
+    static var contentEncryptionEnabled: Bool { UserDefaults.standard.bool(forKey: "contentEncryptionEnabled") }
+    var contentEncryptionEnabled: Bool { Self.contentEncryptionEnabled }
+
+    /// The encryption config for the server: the content key and its wrapped copy when the layer is on
+    /// and a key has been provisioned, else nil (off).
+    private static func loadEncryption(_ keys: ContentKeyStore) -> ContentEncryption? {
+        guard contentEncryptionEnabled, let key = try? keys.contentKey(),
+              let wrapped = try? keys.wrappedKey() else { return nil }
+        return ContentEncryption(key: key, wrappedKey: wrapped)
+    }
+
+    /// Turns content encryption on. Needs the login password: it mints the content key if necessary and
+    /// (re)wraps it under the password so the browser can unwrap it. Restarts the server to apply.
+    func enableContentEncryption(password: String) throws {
+        guard verifyPassword(password) else { throw SettingsError.wrongCurrentPassword }
+        try contentKeys.provision(password: password)
+        UserDefaults.standard.set(true, forKey: "contentEncryptionEnabled")
+        restart()
+    }
+
+    /// Turns content encryption off and restarts. The key stays in the Keychain, so turning it back on
+    /// later keeps earlier ciphertext readable.
+    func disableContentEncryption() {
+        UserDefaults.standard.set(false, forKey: "contentEncryptionEnabled")
+        restart()
     }
 
     // MARK: - Tailscale Funnel

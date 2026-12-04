@@ -263,7 +263,7 @@ Three stages. v0.1 is already useful day to day: text and uploads from the Windo
 - [ ] QR code in the popover, Bonjour name `shareparty.local`
 - [ ] Optional expiry per share, automatic cleanup of old uploads
 - [x] Opt-in internet path via Tailscale Funnel (Settings toggle, persisted, off on quit; real client IP behind the proxy; rate-limit cap 5 min) — see "Reachability and the internet path"
-- [ ] Opt-in content encryption for the internet path (AES-256-GCM payloads, password-wrapped content key, Service-Worker streaming download) — see "Content encryption". Crypto contract + conformance vector done; server wire-encryption, browser, and Settings toggle in progress
+- [x] Opt-in content encryption for the internet path (AES-256-GCM payloads, password-wrapped content key, Service-Worker streaming download, streaming upload over HTTP/2) — see "Content encryption". Settings toggle turns it on; off by default
 - [ ] Setup reachability check (content-free test from the other device), suggesting the funnel when the LAN is unreachable — see "Setup and reachability"
 
 ## Open questions & risks

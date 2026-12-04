@@ -14,6 +14,7 @@ struct SettingsView: View {
                                initialMode: server.portMode,
                                initialFixedPort: server.fixedPort)
             InternetSettings(server: server, initialEnabled: server.funnelEnabled)
+            ContentEncryptionSettings(server: server)
             PasswordSettings(server: server)
         }
         .formStyle(.grouped)
@@ -211,6 +212,43 @@ private struct InternetSettings: View {
                 .foregroundStyle(.orange)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// Opt-in content encryption (CONCEPT.md "Content encryption"). Turning it on needs the password,
+/// because the content key is wrapped under it for the browser; turning it off needs nothing.
+private struct ContentEncryptionSettings: View {
+    let server: ServerController
+    @State private var password = ""
+    @State private var error: String?
+
+    var body: some View {
+        Section("Content encryption") {
+            Text("Encrypts shared text and files end to end, so a network that inspects TLS (a corporate proxy with its own certificate) sees only ciphertext. Transport only — files on this Mac stay readable. Downloads can’t resume while this is on, and an encrypted upload from Safari or Firefox is limited to 200 MB.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if server.contentEncryptionEnabled {
+                LabeledContent("Status") { Text("On").foregroundStyle(.green) }
+                Button("Turn off") { server.disableContentEncryption() }
+            } else {
+                SecureField("Your password, to turn it on", text: $password)
+                HStack {
+                    Button("Turn on", action: enable).disabled(password.isEmpty)
+                    if let error { Text(error).font(.caption).foregroundStyle(.red) }
+                }
+            }
+        }
+    }
+
+    private func enable() {
+        do {
+            try server.enableContentEncryption(password: password)
+            password = ""
+            error = nil
+        } catch {
+            self.error = "That password is not correct."
         }
     }
 }
