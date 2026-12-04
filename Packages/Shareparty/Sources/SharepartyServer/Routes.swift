@@ -1,3 +1,4 @@
+import Crypto
 import Foundation
 import Hummingbird
 import NIOCore
@@ -12,11 +13,36 @@ struct Routes: Sendable {
     let credentials: Credentials
     let uploads: Uploads
     let rateLimiter: LoginRateLimiter
+    /// The content-encryption layer, or nil when off. When present, payloads (text and file bytes)
+    /// travel as ciphertext and the browser carries the matching key.
+    var encryption: ContentEncryption? = nil
 
     func register(on router: Router<ServerContext>) {
         registerPublic(on: router)
         registerAuth(on: router)
         registerProtected(on: router)
+    }
+
+    /// A log entry for the wire: when encryption is on, a text share's content travels as ciphertext
+    /// (base64 of a sealed frame) so the proxy never sees it; the browser decrypts it for display.
+    /// File names and sizes are metadata and stay in the clear.
+    private func apiEntry(_ entry: LogEntry) -> APILogEntry {
+        var dto = APILogEntry(entry)
+        if let encryption, let text = entry.share.text {
+            dto.text = ContentCrypto.seal(Data(text.utf8), key: encryption.key).base64EncodedString()
+        }
+        return dto
+    }
+
+    /// Reads a text payload posted by the browser: plaintext when encryption is off, else base64 of a
+    /// sealed frame to open with the content key. A blob that isn't valid base64 or won't open is a 400.
+    private func openPostedText(_ raw: String) throws -> String {
+        guard let encryption else { return raw }
+        guard let blob = Data(base64Encoded: raw),
+              let opened = try? ContentCrypto.open(blob, key: encryption.key) else {
+            throw HTTPError(.badRequest, message: "could not decrypt the text")
+        }
+        return String(decoding: opened, as: UTF8.self)
     }
 
     private func registerPublic(on router: Router<ServerContext>) {
@@ -36,10 +62,12 @@ struct Routes: Sendable {
             }
         }
 
-        // The page asks this to decide: set up on the Mac, log in, or show the app.
+        // The page asks this to decide: set up on the Mac, log in, or show the app — and whether
+        // content encryption is on, so it knows to encrypt/decrypt payloads.
         router.get("/api/me") { _, context -> MeResponse in
             MeResponse(authenticated: context.authDeviceId != nil,
-                       needsSetup: !(try credentials.hasPassword()))
+                       needsSetup: !(try credentials.hasPassword()),
+                       encryption: encryption != nil)
         }
     }
 
@@ -57,7 +85,8 @@ struct Routes: Sendable {
             await rateLimiter.recordSuccess(ip)
             let name = body.deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
             let session = try await store.createSession(deviceName: name.isEmpty ? "browser" : name)
-            var response = EditedResponse(response: MeResponse(authenticated: true, needsSetup: false))
+            var response = EditedResponse(response: MeResponse(
+                authenticated: true, needsSetup: false, encryption: encryption != nil))
             response.setCookie(SessionCookie.set(session.value))
             return response
         }
@@ -67,7 +96,8 @@ struct Routes: Sendable {
                 try await store.deleteSession(token)
             }
             var response = EditedResponse(response: MeResponse(
-                authenticated: false, needsSetup: !(try credentials.hasPassword())))
+                authenticated: false, needsSetup: !(try credentials.hasPassword()),
+                encryption: encryption != nil))
             response.setCookie(SessionCookie.clear())
             return response
         }
@@ -77,7 +107,18 @@ struct Routes: Sendable {
         let protected = router.group("").add(middleware: RequireAuthMiddleware())
 
         protected.get("/api/shares") { _, _ -> [APILogEntry] in
-            try await store.log().map(APILogEntry.init)
+            try await store.log().map(apiEntry)
+        }
+
+        // The password-wrapped content key (CONCEPT.md "Content encryption"): the browser fetches it
+        // after login and unwraps it locally with the password, so the proxy only sees the wrapped
+        // blob. 404 when encryption is off.
+        protected.get("/api/content-key") { _, _ -> Response in
+            guard let encryption else { throw HTTPError(.notFound) }
+            return Response(
+                status: .ok,
+                headers: [.contentType: "application/octet-stream", .cacheControl: "no-store"],
+                body: .init(byteBuffer: ByteBuffer(bytes: encryption.wrappedKey)))
         }
 
         // Live updates over Server-Sent Events (CONCEPT.md "Activity log with live updates (SSE)").
@@ -101,11 +142,11 @@ struct Routes: Sendable {
 
         protected.post("/api/shares/text") { request, context -> EditedResponse<APILogEntry> in
             let body = try await request.decode(as: TextShareRequest.self, context: context)
-            let text = body.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = try openPostedText(body.text).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { throw HTTPError(.badRequest) }
             let share = try await store.shareText(text, from: context.authDeviceId)
             let entry = try await store.logEntry(share.id) ?? LogEntry(share: share, events: [])
-            return .init(status: .created, response: APILogEntry(entry))
+            return .init(status: .created, response: apiEntry(entry))
         }
 
         // Upload a file into the inbox, streamed to disk (CONCEPT.md "Upload … into the inbox folder").
@@ -117,19 +158,36 @@ struct Routes: Sendable {
             let id = UUID()
             let fileURL = try uploads.makeFile(shareID: id, name: name)
 
+            // With encryption on the body is a sealed stream: decrypt each frame before writing, and
+            // cap / record the *plaintext* size. The decoder caps a chunk at the frame size, so a
+            // crafted length can't force a huge allocation; a bad frame or a truncated stream is a 400.
+            let decoder = encryption.map { ContentCrypto.FrameDecoder(key: $0.key) }
             var total = 0
             do {
                 let handle = try FileHandle(forWritingTo: fileURL)
                 defer { try? handle.close() }
                 for try await chunk in request.body {
-                    total += chunk.readableBytes
-                    if total > uploads.maxBytes {
-                        uploads.removeFile(shareID: id)
-                        throw HTTPError(.contentTooLarge, message: "upload exceeds the size limit")
+                    let plaintexts: [Data]
+                    if let decoder {
+                        do { plaintexts = try decoder.feed(Data(chunk.readableBytesView)) }
+                        catch { throw HTTPError(.badRequest, message: "could not decrypt the upload") }
+                    } else {
+                        plaintexts = [Data(chunk.readableBytesView)]
                     }
-                    try handle.write(contentsOf: Data(chunk.readableBytesView))
+                    for plaintext in plaintexts {
+                        total += plaintext.count
+                        if total > uploads.maxBytes {
+                            throw HTTPError(.contentTooLarge, message: "upload exceeds the size limit")
+                        }
+                        try handle.write(contentsOf: plaintext)
+                    }
+                }
+                if let decoder {
+                    do { try decoder.finish() }
+                    catch { throw HTTPError(.badRequest, message: "the encrypted upload was incomplete") }
                 }
             } catch let error as HTTPError {
+                uploads.removeFile(shareID: id)
                 throw error
             } catch {
                 uploads.removeFile(shareID: id)
@@ -140,7 +198,7 @@ struct Routes: Sendable {
                 id: id, filename: name, size: Int64(total),
                 contentType: contentType, storedPath: fileURL.path, from: context.authDeviceId)
             let entry = try await store.logEntry(share.id) ?? LogEntry(share: share, events: [])
-            return .init(status: .created, response: APILogEntry(entry))
+            return .init(status: .created, response: apiEntry(entry))
         }
 
         // Download an uploaded file (CONCEPT.md "Download in the browser"). The file is served only
@@ -169,6 +227,24 @@ struct Routes: Sendable {
                 .lastModified: Self.httpDate(mtime),
                 .cacheControl: "private, no-cache",
             ]
+
+            // Encrypted download: the browser decrypts before saving, so range/resume and conditional
+            // GET don't apply — the whole file is sealed into a stream (Content-Length is the framed
+            // size) and the Service Worker reassembles it. See CONCEPT.md "Content encryption".
+            if let encryption {
+                _ = try? await store.record(Event(shareId: id, action: .downloaded,
+                                                  deviceId: context.authDeviceId, ip: context.clientIP))
+                var encHeaders: HTTPFields = [
+                    .contentType: "application/octet-stream",
+                    .contentDisposition: Self.attachment(share.title ?? "download"),
+                    .cacheControl: "private, no-store",
+                    .acceptRanges: "none",
+                ]
+                encHeaders[.xEncrypted] = "1"
+                encHeaders[.contentLength] = String(ContentCrypto.framedByteCount(plaintextByteCount: size))
+                return Response(status: .ok, headers: encHeaders,
+                                body: Self.encryptedFileBody(path: path, size: size, key: encryption.key))
+            }
 
             // Conditional GET: an unchanged resource needs no body.
             if let match = request.headers[.ifNoneMatch], match == etag || match == "*" {
@@ -263,6 +339,31 @@ struct Routes: Sendable {
         return "attachment; filename=\"\(ascii)\"; filename*=UTF-8''\(encoded)"
     }
 
+    /// Streams the file at `path` as a sealed frame stream of exactly `framedByteCount(size)` bytes:
+    /// the header, then one 1 MiB-plaintext frame per chunk, the last one flagged. The reader side is
+    /// `ContentCrypto.FrameDecoder`. Reads the file in `chunkSize` steps so the Mac never holds the
+    /// whole file in memory.
+    private static func encryptedFileBody(path: String, size: Int, key: SymmetricKey) -> ResponseBody {
+        let framed = ContentCrypto.framedByteCount(plaintextByteCount: size)
+        return ResponseBody(contentLength: framed) { writer in
+            let handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+            defer { try? handle.close() }
+            let messageID = ContentCrypto.newMessageID()
+            try await writer.write(ByteBuffer(bytes: ContentCrypto.streamHeader(messageID: messageID)))
+            let chunks = ContentCrypto.chunkCount(plaintextByteCount: size)
+            var sent = 0
+            for index in 0..<chunks {
+                let want = min(ContentCrypto.chunkSize, size - sent)
+                let plaintext = (try handle.read(upToCount: want)) ?? Data()
+                let frame = ContentCrypto.framedChunk(plaintext, key: key, messageID: messageID,
+                                                      index: index, isLast: index == chunks - 1)
+                try await writer.write(ByteBuffer(bytes: frame))
+                sent += plaintext.count
+            }
+            try await writer.finish(nil)
+        }
+    }
+
     /// Streams `count` bytes of the file at `path`, starting at `offset`, in 64 KiB chunks.
     private static func fileBody(path: String, offset: Int, count: Int) -> ResponseBody {
         ResponseBody(contentLength: count) { writer in
@@ -336,6 +437,13 @@ struct LoginRequest: Decodable {
 struct MeResponse: ResponseCodable {
     let authenticated: Bool
     let needsSetup: Bool
+    let encryption: Bool
+
+    init(authenticated: Bool, needsSetup: Bool, encryption: Bool = false) {
+        self.authenticated = authenticated
+        self.needsSetup = needsSetup
+        self.encryption = encryption
+    }
 }
 
 struct TextShareRequest: Decodable {
@@ -360,7 +468,7 @@ struct APILogEntry: ResponseCodable {
     let id: String
     let kind: String
     let title: String?
-    let text: String?
+    var text: String?
     let size: Int64?
     let contentType: String?
     let createdAt: Date

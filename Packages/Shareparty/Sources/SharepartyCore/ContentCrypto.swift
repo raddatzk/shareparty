@@ -52,6 +52,24 @@ public enum ContentCrypto {
         seal(plaintext, key: key, messageID: randomBytes(messageIDByteCount))
     }
 
+    /// A fresh message id for a streamed seal (an encrypted download). Pair it with `streamHeader` and
+    /// one `framedChunk` per plaintext chunk, so neither end holds the whole file.
+    public static func newMessageID() -> Data { randomBytes(messageIDByteCount) }
+
+    /// The leading bytes of a sealed stream: `magic ‖ messageID`.
+    public static func streamHeader(messageID: Data) -> Data { magic + messageID }
+
+    /// One chunk on the wire: `isLast ‖ u32be(sealedLen) ‖ sealed`. `index` must count up from 0 and
+    /// the final chunk must set `isLast`; this matches what `FrameDecoder` expects.
+    public static func framedChunk(_ plaintext: Data, key: SymmetricKey, messageID: Data,
+                                   index: Int, isLast: Bool) -> Data {
+        let sealed = sealChunk(plaintext, key: key, messageID: messageID, index: index, isLast: isLast)
+        var out = Data([isLast ? 1 : 0])
+        out.append(u32be(UInt32(sealed.count)))
+        out.append(sealed)
+        return out
+    }
+
     static func seal(_ plaintext: Data, key: SymmetricKey, messageID: Data) -> Data {
         var out = magic
         out.append(messageID)
@@ -111,6 +129,72 @@ public enum ContentCrypto {
 
     private static func aad(messageID: Data, index: Int, isLast: Bool) -> Data {
         messageID + u32be(UInt32(index)) + Data([isLast ? 1 : 0])
+    }
+
+    // MARK: - Streaming
+
+    /// Number of frame chunks a plaintext of `byteCount` bytes seals into (always at least one, so an
+    /// empty payload is still one authenticated, last-flagged chunk).
+    public static func chunkCount(plaintextByteCount byteCount: Int) -> Int {
+        max(1, Int((Double(byteCount) / Double(chunkSize)).rounded(.up)))
+    }
+
+    /// The exact sealed-stream length for a plaintext of `byteCount` bytes — the `Content-Length` of an
+    /// encrypted download. Header (magic ‖ id) + per-chunk overhead (flag ‖ u32 length ‖ tag) + the
+    /// plaintext itself.
+    public static func framedByteCount(plaintextByteCount byteCount: Int) -> Int {
+        let chunks = chunkCount(plaintextByteCount: byteCount)
+        return magic.count + messageIDByteCount + chunks * (1 + 4 + tagByteCount) + byteCount
+    }
+
+    /// Reassembles a sealed stream that arrives in arbitrary byte buffers (an HTTP upload body) and
+    /// emits the plaintext of each chunk as soon as it is complete. Stateful and single-use; not
+    /// `Sendable`. Caps each chunk at the frame size, so a crafted length can't force a huge allocation.
+    public final class FrameDecoder {
+        private let key: SymmetricKey
+        private var buffer = Data()
+        private var messageID: Data?
+        private var index = 0
+        private var finished = false
+
+        public init(key: SymmetricKey) { self.key = key }
+
+        private static let maxSealedBytes = chunkSize + tagByteCount
+
+        /// Feeds the next ciphertext bytes; returns the plaintext of every chunk that completed. Throws
+        /// `Failure` on a malformed frame, a bad key/tamper, or bytes after the last chunk.
+        public func feed(_ bytes: Data) throws -> [Data] {
+            guard !finished else { throw Failure.malformed } // bytes after the last chunk
+            buffer.append(bytes)
+            var out: [Data] = []
+            while true {
+                if messageID == nil {
+                    guard buffer.count >= magic.count + messageIDByteCount else { break }
+                    guard buffer.prefix(magic.count) == magic else { throw Failure.malformed }
+                    messageID = Data(buffer[(buffer.startIndex + magic.count)
+                        ..< (buffer.startIndex + magic.count + messageIDByteCount)])
+                    buffer.removeFirst(magic.count + messageIDByteCount)
+                    continue
+                }
+                guard buffer.count >= 1 + 4 else { break }
+                let isLast = buffer[buffer.startIndex] == 1
+                let len = Int(readU32be(Data(buffer[(buffer.startIndex + 1)..<(buffer.startIndex + 5)])))
+                guard len >= tagByteCount, len <= Self.maxSealedBytes else { throw Failure.malformed }
+                guard buffer.count >= 5 + len else { break }
+                let sealed = Data(buffer[(buffer.startIndex + 5)..<(buffer.startIndex + 5 + len)])
+                buffer.removeFirst(5 + len)
+                out.append(try openChunk(sealed, key: key, messageID: messageID!, index: index, isLast: isLast))
+                if isLast { finished = true; break }
+                index += 1
+            }
+            return out
+        }
+
+        /// Asserts the stream ended on a last-flagged chunk with no trailing bytes.
+        public func finish() throws {
+            guard finished else { throw Failure.truncated }
+            guard buffer.isEmpty else { throw Failure.malformed }
+        }
     }
 
     // MARK: - Key envelope

@@ -1,3 +1,4 @@
+import Crypto
 import Foundation
 import HTTPTypes
 import Hummingbird
@@ -85,18 +86,32 @@ public struct InMemoryWebProvider: WebProvider {
     public func asset(_ path: String) -> WebAsset? { assets[path] }
 }
 
+/// The optional content-encryption layer (CONCEPT.md "Content encryption"): when present, payloads
+/// are encrypted on the wire with `key`, and `wrappedKey` is the password-wrapped blob the browser
+/// fetches and unwraps. Absent means the layer is off.
+public struct ContentEncryption: Sendable {
+    public let key: SymmetricKey
+    public let wrappedKey: Data
+    public init(key: SymmetricKey, wrappedKey: Data) {
+        self.key = key
+        self.wrappedKey = wrappedKey
+    }
+}
+
 public struct ServerConfiguration: Sendable {
     public var bindAddress: String
     public var port: Int
     public var tls: ServerIdentity?
     public var uploads: Uploads
+    public var encryption: ContentEncryption?
 
     public init(bindAddress: String = "0.0.0.0", port: Int = 8443, tls: ServerIdentity? = nil,
-                uploads: Uploads = .temporary) {
+                uploads: Uploads = .temporary, encryption: ContentEncryption? = nil) {
         self.bindAddress = bindAddress
         self.port = port
         self.tls = tls
         self.uploads = uploads
+        self.encryption = encryption
     }
 }
 
@@ -136,6 +151,7 @@ extension HTTPField.Name {
     static let xContentTypeOptions = Self("X-Content-Type-Options")!
     static let referrerPolicy = Self("Referrer-Policy")!
     static let xFilename = Self("X-Filename")!
+    static let xEncrypted = Self("X-Encrypted")!
 }
 
 /// Builds and runs the shareparty HTTP server. The app owns one of these and starts/stops it; the
@@ -161,7 +177,8 @@ public struct SharepartyServer: Sendable {
         router.add(middleware: CSRFMiddleware())
         router.add(middleware: AuthResolverMiddleware(store: store))
         Routes(store: store, web: web, credentials: credentials,
-               uploads: configuration.uploads, rateLimiter: LoginRateLimiter())
+               uploads: configuration.uploads, rateLimiter: LoginRateLimiter(),
+               encryption: configuration.encryption)
             .register(on: router)
         return router
     }
