@@ -55,11 +55,26 @@ final class ServerController {
     /// `nil` until the first refresh, so the items already present at launch are treated as seen.
     @ObservationIgnored private var seenIDs: Set<UUID>?
 
-    /// The HTTPS port. Chosen once at first launch and kept (CONCEPT.md "Setup and reachability"): a
-    /// fixed well-known port would clash with the spike and other services, but the URL still has to
-    /// stay stable so it can be typed or bookmarked on the other device — so it is random, then saved.
-    /// Changeable from Settings via `changePort`, which restarts the server on the new port.
+    /// The HTTPS port the server is bound to: the fixed port (default 8443), or in automatic mode the
+    /// kernel-chosen one — 0 until the server has bound. Changeable from Settings.
     private(set) var port: Int
+
+    /// The opt-in internet path through Tailscale Funnel (CONCEPT.md "Reachability and the internet path").
+    enum FunnelState: Equatable {
+        case off
+        /// Wanted, but the server isn't running yet; turned on once it has bound.
+        case waitingForServer
+        case working
+        case on(url: String)
+        /// Tailscale is missing, not connected, or doesn't allow Funnel on this node.
+        case unavailable(String)
+        case failed(String)
+    }
+
+    private(set) var funnelState: FunnelState = .off
+
+    /// The public URL while Funnel is on, else nil.
+    var funnelURL: String? { if case let .on(url) = funnelState { url } else { nil } }
 
     /// Upload size cap (CONCEPT.md "Still to decide" leaves the exact value open; 2 GiB for now).
     static let maxUploadBytes = 2 << 30
@@ -69,6 +84,9 @@ final class ServerController {
     @ObservationIgnored private var store: Store?
     @ObservationIgnored private var outboxWatcher: OutboxWatcher?
     @ObservationIgnored private let credentials: Credentials
+    /// Funnel operations run one after another, each waiting for the previous one, so a quick
+    /// on/off/on or a restart can never interleave CLI calls.
+    @ObservationIgnored private var funnelOperation: Task<Void, Never>?
 
     /// Host names/addresses the server is reachable at (without the port). Combined with `port` to
     /// build `addresses`; recomputed when the bound port becomes known.
@@ -79,6 +97,7 @@ final class ServerController {
         self.needsSetup = ((try? credentials.hasPassword()) ?? false) == false
         // In automatic mode the real port is only known once the server has bound (port 0 until then).
         self.port = Self.portMode == .fixed ? Self.fixedPort : 0
+        self.funnelState = Self.funnelEnabled ? .waitingForServer : .off
     }
 
     var isRunning: Bool { state == .running }
@@ -148,6 +167,8 @@ final class ServerController {
                     // expected on stop()
                 } catch {
                     self?.state = .failed(String(describing: error))
+                    // Don't leave the public path pointing at a server that died.
+                    if let self, self.funnelState != .off { self.syncFunnel(serverPort: nil) }
                 }
                 self?.task = nil
                 if self?.state == .running { self?.state = .stopped }
@@ -168,6 +189,8 @@ final class ServerController {
     }
 
     func stop() {
+        // The public path must never point at a server that isn't running.
+        if funnelState != .off { syncFunnel(serverPort: nil) }
         outboxWatcher?.stop()
         outboxWatcher = nil
         changesTask?.cancel()
@@ -309,6 +332,8 @@ final class ServerController {
     private func setResolvedPort(_ boundPort: Int) {
         port = boundPort
         recomputeAddresses()
+        // Point Funnel at the port actually bound — or clean up a handler left behind by a crash.
+        syncFunnel(serverPort: boundPort)
     }
 
     /// Rebuilds `addresses` from the current host names and port. Empty until a port is known (port 0
@@ -380,6 +405,70 @@ final class ServerController {
         case .text:
             return nil
         }
+    }
+
+    // MARK: - Tailscale Funnel
+
+    /// Whether the Mac owner opted into the internet path. Persisted: when set, Funnel is turned on at
+    /// every start (pointing at the port then bound) and always off when the app quits.
+    static var funnelEnabled: Bool { UserDefaults.standard.bool(forKey: "funnelEnabled") }
+    var funnelEnabled: Bool { Self.funnelEnabled }
+
+    /// Turns the internet path on or off and remembers the choice.
+    func setFunnelEnabled(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: "funnelEnabled")
+        syncFunnel(serverPort: isRunning && port > 0 ? port : nil)
+    }
+
+    /// Brings Funnel in line with the wanted state: on for `serverPort` when enabled and the server is
+    /// up, off otherwise. Turning off only ever removes shareparty's own handler.
+    private func syncFunnel(serverPort: Int?) {
+        let wanted = Self.funnelEnabled
+        if wanted, serverPort == nil { funnelState = .waitingForServer }
+        else if wanted { funnelState = .working }
+        else if funnelState != .off { funnelState = .working }
+
+        let previous = funnelOperation
+        funnelOperation = Task { [weak self] in
+            await previous?.value
+            let next = await Self.applyFunnel(wanted: wanted, serverPort: serverPort)
+            // A later call may have changed what's wanted; only the newest operation's result counts.
+            guard let self, Self.funnelEnabled == wanted else { return }
+            if wanted, serverPort == nil { self.funnelState = .waitingForServer } else { self.funnelState = next }
+        }
+    }
+
+    private nonisolated static func applyFunnel(wanted: Bool, serverPort: Int?) async -> FunnelState {
+        guard let funnel = TailscaleFunnel.locate() else {
+            return wanted ? .unavailable("Tailscale is not installed.") : .off
+        }
+        guard wanted, let serverPort else {
+            do { try await funnel.disable(); return .off }
+            catch { return .failed("Could not turn Funnel off: \(error.localizedDescription)") }
+        }
+        switch await funnel.availability() {
+        case .notInstalled:
+            return .unavailable("Tailscale is not installed.")
+        case .notRunning(let reason):
+            return .unavailable(reason)
+        case .notPermitted:
+            return .unavailable("This tailnet doesn't allow Funnel for this Mac on port 443. Enable Funnel and HTTPS in the Tailscale admin console.")
+        case .available(let url):
+            do {
+                try await funnel.enable(port: serverPort)
+                return .on(url: url)
+            } catch {
+                return .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    /// Called when the app quits: removes shareparty's Funnel handler synchronously, so the public URL
+    /// stops answering together with the app. The persisted wish stays, so the next launch turns it
+    /// on again.
+    func shutdown() {
+        stop()
+        TailscaleFunnel.locate()?.disableBlocking()
     }
 
     // MARK: - Paths and resources

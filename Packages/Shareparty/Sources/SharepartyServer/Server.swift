@@ -15,14 +15,38 @@ public struct ServerContext: RequestContext, RemoteAddressRequestContext {
     public let remoteAddress: SocketAddress?
     /// Set by `AuthResolverMiddleware` from the session cookie; nil means not signed in.
     public var authDeviceId: UUID?
+    /// The real client address behind a local reverse proxy (Tailscale Funnel), taken from
+    /// `X-Forwarded-For` by `ForwardedClientMiddleware`. Nil for direct connections.
+    public var forwardedClientIP: String?
 
     public init(source: ApplicationRequestContextSource) {
         self.coreContext = .init(source: source)
         self.remoteAddress = source.channel.remoteAddress
         self.authDeviceId = nil
+        self.forwardedClientIP = nil
     }
 
-    public var clientIP: String { remoteAddress?.ipAddress ?? "?" }
+    /// The client's address for the activity log and the login rate limit: the forwarded address when
+    /// the request came through the local proxy, else the TCP peer.
+    public var clientIP: String { forwardedClientIP ?? remoteAddress?.ipAddress ?? "?" }
+
+    /// Which address to attribute a request to. `X-Forwarded-For` is honoured only when the TCP peer is
+    /// loopback, i.e. the local Tailscale proxy, which overwrites the header with the real client
+    /// address (verified: a client-supplied value does not survive). From any other peer the header is
+    /// client-controlled and ignored, so it can't be used to dodge the rate limit. The last entry is
+    /// used, being the one the nearest proxy appended.
+    static func clientIP(remote: String?, forwardedFor: String?) -> String {
+        if let remote, isLoopback(remote), let forwardedFor,
+           let last = forwardedFor.split(separator: ",").last?
+               .trimmingCharacters(in: .whitespaces), !last.isEmpty {
+            return last
+        }
+        return remote ?? "?"
+    }
+
+    static func isLoopback(_ ip: String) -> Bool {
+        ip.hasPrefix("127.") || ip == "::1" || ip.hasPrefix("::ffff:127.")
+    }
 
     /// Encode/decode JSON dates as ISO8601, so the web UI's `new Date(…)` parses them correctly
     /// (the default strategy would emit a bare reference-date number and shift every timestamp).
@@ -91,7 +115,24 @@ public struct SecurityHeadersMiddleware<Context: RequestContext>: RouterMiddlewa
     }
 }
 
+/// Attributes requests that arrive through the local Tailscale proxy to the real client, so the login
+/// rate limit and the activity log see each internet client separately instead of one shared
+/// `127.0.0.1`. See `ServerContext.clientIP(remote:forwardedFor:)` for when the header is trusted.
+public struct ForwardedClientMiddleware: RouterMiddleware {
+    public init() {}
+    public func handle(_ request: Request, context: ServerContext,
+                       next: (Request, ServerContext) async throws -> Response) async throws -> Response {
+        var context = context
+        if let remote = context.remoteAddress?.ipAddress, ServerContext.isLoopback(remote),
+           let forwarded = request.headers[.xForwardedFor] {
+            context.forwardedClientIP = ServerContext.clientIP(remote: remote, forwardedFor: forwarded)
+        }
+        return try await next(request, context)
+    }
+}
+
 extension HTTPField.Name {
+    static let xForwardedFor = Self("X-Forwarded-For")!
     static let xContentTypeOptions = Self("X-Content-Type-Options")!
     static let referrerPolicy = Self("Referrer-Policy")!
     static let xFilename = Self("X-Filename")!
@@ -115,6 +156,7 @@ public struct SharepartyServer: Sendable {
 
     public func router() -> Router<ServerContext> {
         let router = Router(context: ServerContext.self)
+        router.add(middleware: ForwardedClientMiddleware())
         router.add(middleware: SecurityHeadersMiddleware())
         router.add(middleware: CSRFMiddleware())
         router.add(middleware: AuthResolverMiddleware(store: store))

@@ -13,6 +13,7 @@ struct SettingsView: View {
             ConnectionSettings(server: server,
                                initialMode: server.portMode,
                                initialFixedPort: server.fixedPort)
+            InternetSettings(server: server, initialEnabled: server.funnelEnabled)
             PasswordSettings(server: server)
         }
         .formStyle(.grouped)
@@ -144,6 +145,72 @@ private struct ConnectionSettings: View {
         panel.message = "Choose a folder for incoming files"
         if panel.runModal() == .OK, let url = panel.url {
             server.changeInboxDirectory(url)
+        }
+    }
+}
+
+/// The opt-in internet path (CONCEPT.md "Reachability and the internet path"). Turning it on is an
+/// explicit decision, so it asks for confirmation and spells out what becomes reachable.
+private struct InternetSettings: View {
+    let server: ServerController
+    @State private var enabled: Bool
+    @State private var confirming = false
+
+    init(server: ServerController, initialEnabled: Bool) {
+        self.server = server
+        _enabled = State(initialValue: initialEnabled)
+    }
+
+    var body: some View {
+        Section("Internet access") {
+            Toggle("Reachable from the internet (Tailscale Funnel)", isOn: Binding(
+                get: { enabled },
+                set: { newValue in
+                    if newValue { confirming = true } else { enabled = false; server.setFunnelEnabled(false) }
+                }))
+            Text("Publishes shareparty at a public https://…ts.net address through Tailscale, for devices that can’t reach this Mac directly. Anyone who has the address reaches the login page; everything else needs the password. Turned off whenever shareparty quits and back on at the next start.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            status
+        }
+        .alert("Make shareparty reachable from the internet?", isPresented: $confirming) {
+            Button("Turn On") { enabled = true; server.setFunnelEnabled(true) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Tailscale Funnel gives this Mac a public address. Anyone on the internet who knows or finds it can open the login page and try passwords; repeated failures are slowed down, up to 5 minutes between tries per address. Tailscale’s servers relay the connection but it stays encrypted all the way to this Mac. Use a strong password.")
+        }
+    }
+
+    @ViewBuilder private var status: some View {
+        switch server.funnelState {
+        case .off:
+            EmptyView()
+        case .waitingForServer:
+            Label("Turns on when the server is running.", systemImage: "clock")
+                .font(.caption).foregroundStyle(.secondary)
+        case .working:
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text("Talking to Tailscale…").font(.caption).foregroundStyle(.secondary)
+            }
+        case .on(let url):
+            LabeledContent("Public address") {
+                HStack(spacing: 8) {
+                    Text(url)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                    Button {
+                        copyToPasteboard(url)
+                    } label: { Image(systemName: "doc.on.doc") }
+                        .buttonStyle(.borderless)
+                }
+            }
+        case .unavailable(let reason), .failed(let reason):
+            Label(reason, systemImage: "exclamationmark.triangle.fill")
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

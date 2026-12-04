@@ -61,13 +61,17 @@ struct CSRFMiddleware: RouterMiddleware {
     }
 }
 
-/// Per-IP rate limit for login with a growing lockout after failures (CONCEPT.md "Login and session").
+/// Per-IP rate limit for login with a growing lockout after failures (CONCEPT.md "Login and session"):
+/// 2 s, 4 s, 8 s … doubling up to a 5-minute cap. The cap is sized for internet exposure through the
+/// funnel, where scanners probe within minutes; it still lets a mistyped password through again
+/// quickly. Behind the funnel the IP is the real client's (see `ForwardedClientMiddleware`), so one
+/// client's failures don't lock out another.
 actor LoginRateLimiter {
     private struct Entry { var failures: Int; var blockedUntil: Date }
     private var byIP: [String: Entry] = [:]
     private let cap: TimeInterval
 
-    init(capSeconds: TimeInterval = 30) { self.cap = capSeconds }
+    init(capSeconds: TimeInterval = 300) { self.cap = capSeconds }
 
     /// Seconds the caller must wait, or nil when an attempt is allowed now.
     func retryAfter(_ ip: String) -> Int? {

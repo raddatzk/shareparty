@@ -92,6 +92,15 @@ struct PopoverView: View {
                     }
                 }
             }
+            if let url = server.funnelURL {
+                Section("From anywhere (Tailscale Funnel)") {
+                    Button {
+                        copyToPasteboard(url)
+                    } label: {
+                        Label(url, systemImage: "globe")
+                    }
+                }
+            }
             if !server.fingerprint.isEmpty {
                 Divider()
                 Button {
@@ -101,7 +110,8 @@ struct PopoverView: View {
                 }
             }
         } label: {
-            Label("Connection", systemImage: "network")
+            // The globe marks that shareparty is reachable from the internet right now.
+            Label("Connection", systemImage: server.funnelURL == nil ? "network" : "globe")
         }
         .menuStyle(.button)
         .controlSize(.small)

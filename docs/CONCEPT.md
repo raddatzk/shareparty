@@ -105,15 +105,17 @@ Why Tailscale Funnel rather than a custom relay (spike result, 4 Dec 2026):
 
 - **It just works through the corporate tunnel.** From the test laptop, Edge reached the funnel URL through GlobalProtect; `*.ts.net` was not blocked, and outbound HTTPS is not tunneled away like the local subnet is.
 - **A valid, trusted certificate.** Tailscale terminates TLS with a public Let's Encrypt certificate for `<host>.<tailnet>.ts.net`, so the whole CA-import problem on Windows disappears, and the browser is in a secure context — the clipboard API works, not just the fallback.
-- **TLS ends on the Mac's network edge, not at a third party.** The funnel proxies to the local server; Tailscale forwards the encrypted stream. (Note: this still routes through Tailscale's ingress — acceptable for personal use, to be stated plainly to the user.)
+- **TLS ends on the Mac, not at a third party.** Tailscale's ingress relays the still-encrypted connection; `tailscaled` on the Mac terminates TLS and proxies to the local server. (Note: this still routes through Tailscale's ingress — acceptable for personal use, to be stated plainly to the user.)
 - **No code to host or maintain.** A custom relay would mean hosting, an outbound connection from the Mac, and end-to-end encryption so a compromised relay cannot tamper with the page's JS. Funnel avoids all of that.
 
 Consequences for the design:
 
 - **The login is now a hard prerequisite, not a nicety.** Within ~2 minutes of the funnel going live in the spike, automated scanners were probing it. No internet exposure without the v0.1 login (and ideally pairing from v0.3).
-- **Behind the funnel the client IP is lost** (the server sees `127.0.0.1`), so the activity log leans on the device name chosen at login, not the IP. The data model already keys the log on the device, so this is a display detail.
+- **Behind the funnel the TCP peer is `127.0.0.1`.** *Revised (v0.3 implementation):* `tailscaled` sets `X-Forwarded-For` to the real client address (verified: a client-supplied value does not survive), so the server attributes loopback requests to that address for the rate limit and the log (see "Login and session"). The log still leans on the device name chosen at login.
 - **The local CA stays** for pure-LAN use; on the funnel path Tailscale's certificate is used instead, so no CA import is needed there.
 - Setup only ever *suggests* this; enabling Tailscale and the funnel is the user's explicit choice, with the exposure spelled out.
+
+How the app drives it (v0.3): Settings → "Internet access" has a toggle that, after a confirmation spelling out the exposure, runs the installed `tailscale` CLI: `funnel --bg --yes --https=443 https+insecure://127.0.0.1:<port>` (443 gives a URL without a port; `https+insecure` because the local server's certificate is self-signed). The choice is persisted: the funnel is turned on at each start once the server has bound (pointing at the port actually bound, so automatic port mode works), re-pointed when the port changes, turned off whenever the server stops, and removed synchronously when the app quits; a handler left behind by a crash is cleaned up at the next start. shareparty only ever touches a 443 handler it owns (`https+insecure://127.0.0.1:…`); if port 443 of the node already serves something else, enabling is refused. Before enabling it checks that Tailscale is running and the node has the `funnel` and `https` capabilities with 443 allowed. The popover's Connection menu lists the public URL while it is on.
 
 ## Architecture & tech stack
 
@@ -202,7 +204,7 @@ So pairing replaces the password login, not TLS. Without TLS, a pairing code wou
 
 - One user. The password is hashed with Argon2id (libsodium `crypto_pwhash`) and the hash is stored in the Keychain. Parameters are at least the OWASP recommendation (19 MiB memory, 2 iterations, parallelism 1), and can be higher on the Mac.
 - First run: the Mac owner sets the password in the popover (a setup card, shown automatically on launch). Nothing is served until it is set — `/api/me` reports `needsSetup` and the web UI shows a "not ready yet" notice.
-- Per-IP rate limit with increasing delays after failed attempts.
+- Per-IP rate limit with increasing delays after failed attempts: 2 s, 4 s, 8 s … doubling up to a 5-minute cap (sized for internet exposure via the funnel). Behind the funnel the "IP" is the real client's, taken from `X-Forwarded-For` — trusted only when the TCP peer is loopback (the local `tailscaled`, which overwrites the header), and then its last entry; from any other peer the header is ignored, so it can't be used to get a fresh bucket.
 - Session cookie `__Host-sp_session` with `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`.
 - All state-changing requests also check the `Origin` header (CSRF).
 - Changing the password ends all sessions. There is also a "Sign out everywhere" action. Signing out single devices adds little with a shared password, because any device can sign right back in with it.
@@ -249,7 +251,8 @@ Three stages. v0.1 is already useful day to day: text and uploads from the Windo
 - [ ] Pairing code as an alternative to the password, revoking single devices
 - [ ] QR code in the popover, Bonjour name `shareparty.local`
 - [ ] Optional expiry per share, automatic cleanup of old uploads
-- [ ] Setup reachability check (content-free test from the other device), and the opt-in internet path via Tailscale Funnel when the LAN is unreachable — see "Setup and reachability"
+- [x] Opt-in internet path via Tailscale Funnel (Settings toggle, persisted, off on quit; real client IP behind the proxy; rate-limit cap 5 min) — see "Reachability and the internet path"
+- [ ] Setup reachability check (content-free test from the other device), suggesting the funnel when the LAN is unreachable — see "Setup and reachability"
 
 ## Open questions & risks
 
