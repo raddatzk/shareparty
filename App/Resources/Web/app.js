@@ -101,7 +101,7 @@ function formatSize(bytes) {
 function itemView(s) {
   const when = new Date(s.createdAt).toLocaleString();
   const body = s.kind === 'text' ? (s.text ?? '') : (s.title ?? s.kind);
-  const size = s.kind === 'upload' ? formatSize(s.size) : '';
+  const size = s.kind !== 'text' ? formatSize(s.size) : '';
   const children = [
     el('pre', { text: body }),
     el('span', { class: 'muted small', text: `${s.kind}${size} · ${when}${s.revokedAt ? ' · withdrawn' : ''}` }),
@@ -113,7 +113,7 @@ function itemView(s) {
       copyBtn.addEventListener('click', () => copyShare(s.id, body, copyBtn));
       actions.append(copyBtn);
     }
-    if (s.kind === 'upload') {
+    if (s.kind === 'upload' || s.kind === 'fileRef') {
       const dl = el('a', { class: 'link', href: `/api/shares/${s.id}/download`, text: 'Download' });
       dl.setAttribute('download', '');
       actions.append(dl);

@@ -24,6 +24,26 @@ import Testing
         #expect(entry.events.map(\.action) == [.shared, .revoked])
     }
 
+    @Test func sharingAFileByReferenceStoresTheBookmarkAndLogsIt() async throws {
+        let store = try Store(url: nil, macDeviceName: "Test Mac")
+        let file = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appending(path: "sp-ref-\(UUID().uuidString).txt")
+        try "payload".data(using: .utf8)!.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let bookmark = try file.bookmarkData(options: [])
+
+        let share = try await store.shareFile(bookmark: bookmark, title: "note.txt",
+                                              size: 7, contentType: "text/plain")
+        let entry = try #require(try await store.log().first)
+        #expect(entry.share.id == share.id)
+        #expect(entry.share.kind == .fileRef)
+        #expect(entry.share.title == "note.txt")
+        #expect(entry.share.bookmark == bookmark)
+        #expect(entry.share.storedPath == nil)
+        #expect(entry.events.map(\.action) == [.shared])
+        #expect(entry.events.first?.deviceId == store.macDeviceId)
+    }
+
     @Test func theMacDeviceIsReusedAcrossReopens() async throws {
         let url = URL(fileURLWithPath: NSTemporaryDirectory())
             .appending(path: "shareparty-test-\(UUID().uuidString).sqlite")

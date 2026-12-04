@@ -280,6 +280,45 @@ import SharepartyCore
         }
     }
 
+    @Test func downloadServesAFileSharedByReferenceAndWithdrawIsGone() async throws {
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sp-ref-\(UUID().uuidString).bin")
+        try "reference payload".data(using: .utf8)!.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let server = try setup(password: "pw")
+        let bookmark = try file.bookmarkData(options: [])
+        let share = try await server.store.shareFile(bookmark: bookmark, title: "ref.bin",
+                                                     size: 17, contentType: "application/octet-stream")
+        let app = Application(router: try server.router())
+        try await app.test(.router) { client in
+            let cookie = try await login(client, password: "pw")
+
+            // The reference is downloadable: no copy was made, the bytes come from the original.
+            try await client.execute(uri: "/api/shares/\(share.id)/download", method: .get,
+                                     headers: [.cookie: cookie]) { response in
+                #expect(response.status == .ok)
+                #expect(String(buffer: response.body) == "reference payload")
+                #expect((response.headers[.contentDisposition] ?? "").contains("ref.bin"))
+                #expect(response.headers[.acceptRanges] == "bytes")
+            }
+
+            // Withdrawing a reference revokes it but must not delete the original file.
+            var headers = sameOrigin
+            headers[.cookie] = cookie
+            try await client.execute(uri: "/api/shares/\(share.id)/withdraw", method: .post, headers: headers) { response in
+                #expect(response.status == .ok)
+                #expect(String(buffer: response.body).contains("\"revoked\""))
+                #expect(String(buffer: response.body).contains("\"purged\"") == false)
+            }
+            #expect(FileManager.default.fileExists(atPath: file.path))
+            try await client.execute(uri: "/api/shares/\(share.id)/download", method: .get,
+                                     headers: [.cookie: cookie]) { response in
+                #expect(response.status == .gone)
+            }
+        }
+    }
+
     @Test func downloadingAWithdrawnUploadIsGone() async throws {
         let dir = Self.uniqueUploadsDir()
         defer { try? FileManager.default.removeItem(at: dir) }

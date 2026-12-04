@@ -146,11 +146,11 @@ struct Routes: Sendable {
         // If-Range, and conditional GET via ETag/Last-Modified. A withdrawn upload is 410 Gone.
         protected.get("/api/shares/:id/download") { request, context -> Response in
             let id = try Self.shareID(context)
-            guard let share = try await store.share(id), share.kind == .upload else {
+            guard let share = try await store.share(id), share.kind != .text else {
                 throw HTTPError(.notFound)
             }
             if share.revokedAt != nil { throw HTTPError(.gone) }
-            guard let path = share.storedPath, FileManager.default.fileExists(atPath: path) else {
+            guard let path = Self.filePath(for: share), FileManager.default.fileExists(atPath: path) else {
                 throw HTTPError(.notFound)
             }
             let attrs = try? FileManager.default.attributesOfItem(atPath: path)
@@ -223,6 +223,26 @@ struct Routes: Sendable {
                 shareId: id, action: .copied, deviceId: context.authDeviceId,
                 ip: context.clientIP, userAgent: request.headers[.userAgent]))
             return Response(status: .noContent)
+        }
+    }
+
+    /// The on-disk path a downloadable share serves from: the stored copy for an `.upload`, or the
+    /// bookmark resolved back to the original file for a `.fileRef`. `.text` has none. A stale bookmark
+    /// (the file moved or was deleted) resolves to a path that no longer exists — the caller's
+    /// `fileExists` check then turns it into a 404. The app is not sandboxed, so resolving a plain
+    /// bookmark needs no security-scoped access.
+    static func filePath(for share: Share) -> String? {
+        switch share.kind {
+        case .upload:
+            return share.storedPath
+        case .fileRef:
+            guard let data = share.bookmark else { return nil }
+            var stale = false
+            guard let url = try? URL(resolvingBookmarkData: data, options: [],
+                                     relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }
+            return url.path
+        case .text:
+            return nil
         }
     }
 

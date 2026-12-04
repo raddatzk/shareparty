@@ -3,6 +3,7 @@ import Foundation
 import Observation
 import SharepartyCore
 import SharepartyServer
+import UniformTypeIdentifiers
 
 /// Owns the embedded HTTP server, the store and the login credentials, and exposes their state to the
 /// SwiftUI popover. The server runs in-process and shares the service layer with the UI
@@ -129,6 +130,29 @@ final class ServerController {
         guard !text.isEmpty, let store else { return }
         Task {
             _ = try? await store.shareText(text)
+            await refresh()
+        }
+    }
+
+    /// Offers files dropped on the menu bar icon by reference: each becomes a `.fileRef` share holding
+    /// a bookmark to the original, so nothing is copied (CONCEPT.md "Dropping onto the menu bar icon").
+    /// A file that can't be read or bookmarked is skipped.
+    func shareFiles(_ urls: [URL]) {
+        guard let store else { return }
+        let files: [(bookmark: Data, title: String, size: Int64?, contentType: String?)] =
+            urls.compactMap { url in
+                guard let bookmark = try? url.bookmarkData(options: []) else { return nil }
+                let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentTypeKey])
+                let size = values?.fileSize.map(Int64.init)
+                let contentType = values?.contentType?.preferredMIMEType
+                return (bookmark, url.lastPathComponent, size, contentType)
+            }
+        guard !files.isEmpty else { return }
+        Task {
+            for file in files {
+                _ = try? await store.shareFile(bookmark: file.bookmark, title: file.title,
+                                               size: file.size, contentType: file.contentType)
+            }
             await refresh()
         }
     }

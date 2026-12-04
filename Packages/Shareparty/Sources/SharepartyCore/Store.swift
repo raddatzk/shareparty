@@ -143,6 +143,25 @@ public actor Store {
         return share
     }
 
+    /// Records a file offered from the Mac by reference (CONCEPT.md "Dropping onto the menu bar icon
+    /// creates a file reference"): a `.fileRef` share holding a bookmark to the original file — no copy
+    /// is made — plus a `shared` event. The bookmark is resolved to a path only when the file is
+    /// downloaded; withdrawing a `.fileRef` never touches the original file.
+    @discardableResult
+    public func shareFile(bookmark: Data, title: String, size: Int64?, contentType: String?,
+                          from deviceId: UUID? = nil) throws -> Share {
+        let share = try dbQueue.write { db -> Share in
+            var share = Share(kind: .fileRef, title: title, bookmark: bookmark, size: size,
+                              contentType: contentType, originDeviceId: deviceId ?? self.macDeviceId)
+            try share.insert(db)
+            var event = Event(shareId: share.id, action: .shared, deviceId: share.originDeviceId)
+            try event.insert(db)
+            return share
+        }
+        notifyChange()
+        return share
+    }
+
     @discardableResult
     public func record(_ event: Event) throws -> Event {
         let stored = try dbQueue.write { db -> Event in

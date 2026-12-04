@@ -235,7 +235,7 @@ Three stages. v0.1 is already useful day to day: text and uploads from the Windo
 
 ### v0.2 – Offer files from the Mac and Share Extension
 
-- [ ] Dropping onto the menu bar icon creates a file reference (bookmark)
+- [x] Dropping onto the menu bar icon creates a file reference (bookmark) — a `DropView` over the status button accepts dropped files; each becomes a `.fileRef` share holding a bookmark (no copy). Download resolves the bookmark (full range support, reusing the upload path); withdraw revokes without touching the original. The browser shows `.fileRef` shares with size and a Download link.
 - [ ] Share Extension: entry in the Share menu, hand-off to the app via App Group
 - [x] Download in the browser, streamed, with range support for resuming — landed early (v0.1). `GET /api/shares/:id/download`, served only by share id, always `Content-Disposition: attachment`, `downloaded` event logged. Full range support: `Accept-Ranges: bytes`, single `Range` requests answered with `206 Partial Content` + `Content-Range` (seek + stream the slice), suffix and open-ended ranges, `416` with `bytes */size` for unsatisfiable ranges, `If-Range`, conditional GET via `ETag`/`Last-Modified` (`304`), and `410 Gone` for a withdrawn upload. Multi-range (`bytes=a-b,c-d`) is intentionally not supported — such a header is ignored and the whole file is returned.
 - [ ] Popover: inbox with drag-out, Reveal in Finder, badge for new items
