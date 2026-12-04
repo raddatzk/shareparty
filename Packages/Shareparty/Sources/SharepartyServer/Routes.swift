@@ -9,6 +9,7 @@ struct Routes: Sendable {
     let store: Store
     let web: WebProvider
     let credentials: Credentials
+    let uploads: Uploads
     let rateLimiter: LoginRateLimiter
 
     func register(on router: Router<ServerContext>) {
@@ -84,12 +85,54 @@ struct Routes: Sendable {
             return .init(status: .created, response: APILogEntry(entry))
         }
 
+        // Upload a file into the inbox, streamed to disk (CONCEPT.md "Upload … into the inbox folder").
+        // The file name comes in `X-Filename` (percent-encoded); the body is the raw bytes.
+        protected.post("/api/shares/upload") { request, context -> EditedResponse<APILogEntry> in
+            let rawName = request.headers[.xFilename]?.removingPercentEncoding ?? "upload"
+            let name = uploads.sanitizedName(rawName)
+            let contentType = request.headers[.contentType] ?? "application/octet-stream"
+            let id = UUID()
+            let fileURL = try uploads.makeFile(shareID: id, name: name)
+
+            var total = 0
+            do {
+                let handle = try FileHandle(forWritingTo: fileURL)
+                defer { try? handle.close() }
+                for try await chunk in request.body {
+                    total += chunk.readableBytes
+                    if total > uploads.maxBytes {
+                        uploads.removeFile(shareID: id)
+                        throw HTTPError(.contentTooLarge, message: "upload exceeds the size limit")
+                    }
+                    try handle.write(contentsOf: Data(chunk.readableBytesView))
+                }
+            } catch let error as HTTPError {
+                throw error
+            } catch {
+                uploads.removeFile(shareID: id)
+                throw HTTPError(.internalServerError, message: "could not store the upload")
+            }
+
+            let share = try await store.recordUpload(
+                id: id, filename: name, size: Int64(total),
+                contentType: contentType, storedPath: fileURL.path, from: context.authDeviceId)
+            let entry = try await store.logEntry(share.id) ?? LogEntry(share: share, events: [])
+            return .init(status: .created, response: APILogEntry(entry))
+        }
+
         // Withdraw a share (CONCEPT.md "Activity log … withdraw"): marks it revoked and logs the event.
+        // For an upload, the stored file is deleted too and a `purged` event is logged.
         protected.post("/api/shares/:id/withdraw") { _, context -> APILogEntry in
             let id = try Self.shareID(context)
-            guard try await store.revoke(id, by: context.authDeviceId) != nil,
-                  let entry = try await store.logEntry(id)
-            else { throw HTTPError(.notFound) }
+            guard let share = try await store.revoke(id, by: context.authDeviceId) else {
+                throw HTTPError(.notFound)
+            }
+            if share.kind == .upload,
+               let path = share.storedPath, FileManager.default.fileExists(atPath: path) {
+                uploads.removeFile(shareID: id)
+                _ = try? await store.record(Event(shareId: id, action: .purged, deviceId: context.authDeviceId))
+            }
+            guard let entry = try await store.logEntry(id) else { throw HTTPError(.notFound) }
             return APILogEntry(entry)
         }
 

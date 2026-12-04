@@ -65,11 +65,14 @@ public struct ServerConfiguration: Sendable {
     public var bindAddress: String
     public var port: Int
     public var tls: ServerIdentity?
+    public var uploads: Uploads
 
-    public init(bindAddress: String = "0.0.0.0", port: Int = 8443, tls: ServerIdentity? = nil) {
+    public init(bindAddress: String = "0.0.0.0", port: Int = 8443, tls: ServerIdentity? = nil,
+                uploads: Uploads = .temporary) {
         self.bindAddress = bindAddress
         self.port = port
         self.tls = tls
+        self.uploads = uploads
     }
 }
 
@@ -91,6 +94,7 @@ public struct SecurityHeadersMiddleware<Context: RequestContext>: RouterMiddlewa
 extension HTTPField.Name {
     static let xContentTypeOptions = Self("X-Content-Type-Options")!
     static let referrerPolicy = Self("Referrer-Policy")!
+    static let xFilename = Self("X-Filename")!
 }
 
 /// Builds and runs the shareparty HTTP server. The app owns one of these and starts/stops it; the
@@ -114,7 +118,8 @@ public struct SharepartyServer: Sendable {
         router.add(middleware: SecurityHeadersMiddleware())
         router.add(middleware: CSRFMiddleware())
         router.add(middleware: AuthResolverMiddleware(store: store))
-        Routes(store: store, web: web, credentials: credentials, rateLimiter: LoginRateLimiter())
+        Routes(store: store, web: web, credentials: credentials,
+               uploads: configuration.uploads, rateLimiter: LoginRateLimiter())
             .register(on: router)
         return router
     }

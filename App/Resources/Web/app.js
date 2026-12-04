@@ -87,12 +87,21 @@ async function logout() {
   route();
 }
 
+function formatSize(bytes) {
+  if (bytes == null) return '';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let n = bytes, i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i += 1; }
+  return ` · ${i === 0 ? n : n.toFixed(1)} ${units[i]}`;
+}
+
 function itemView(s) {
   const when = new Date(s.createdAt).toLocaleString();
   const body = s.kind === 'text' ? (s.text ?? '') : (s.title ?? s.kind);
+  const size = s.kind === 'upload' ? formatSize(s.size) : '';
   const children = [
     el('pre', { text: body }),
-    el('span', { class: 'muted small', text: `${s.kind} · ${when}${s.revokedAt ? ' · withdrawn' : ''}` }),
+    el('span', { class: 'muted small', text: `${s.kind}${size} · ${when}${s.revokedAt ? ' · withdrawn' : ''}` }),
   ];
   if (!s.revokedAt) {
     const actions = el('div', { class: 'actions' });
@@ -148,6 +157,50 @@ async function refresh() {
   }
 }
 
+function uploadFile() {
+  const input = $('file');
+  const file = input.files[0];
+  const error = $('upload-error');
+  error.hidden = true;
+  if (!file) return;
+
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/api/shares/upload');
+  xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
+  xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+
+  const prog = $('progress');
+  prog.hidden = false;
+  prog.value = 0;
+  $('upload').disabled = true;
+
+  xhr.upload.addEventListener('progress', (e) => {
+    if (e.lengthComputable) prog.value = (e.loaded / e.total) * 100;
+  });
+  xhr.addEventListener('load', () => {
+    prog.hidden = true;
+    $('upload').disabled = false;
+    if (xhr.status === 401) { route(); return; }
+    if (xhr.status === 201) {
+      input.value = '';
+      refresh();
+    } else if (xhr.status === 413) {
+      error.textContent = 'That file is too large.';
+      error.hidden = false;
+    } else {
+      error.textContent = 'Upload failed.';
+      error.hidden = false;
+    }
+  });
+  xhr.addEventListener('error', () => {
+    prog.hidden = true;
+    $('upload').disabled = false;
+    error.textContent = 'Upload failed.';
+    error.hidden = false;
+  });
+  xhr.send(file);
+}
+
 async function share() {
   const text = $('text').value.trim();
   if (!text) return;
@@ -168,5 +221,6 @@ document.addEventListener('DOMContentLoaded', () => {
   $('logout').addEventListener('click', logout);
   $('retry').addEventListener('click', route);
   $('share').addEventListener('click', share);
+  $('upload').addEventListener('click', uploadFile);
   route();
 });

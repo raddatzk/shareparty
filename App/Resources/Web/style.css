@@ -101,3 +101,6 @@ textarea {
 .item pre { margin: 0; white-space: pre-wrap; font: inherit; }
 .actions { display: flex; gap: 14px; margin-top: 2px; }
 button.link.danger { color: #d7263d; }
+
+input[type="file"] { display: block; width: 100%; font: inherit; color: var(--muted); }
+progress { width: 100%; margin-top: 10px; height: 8px; }

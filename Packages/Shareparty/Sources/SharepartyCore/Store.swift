@@ -101,6 +101,22 @@ public actor Store {
         }
     }
 
+    /// Records a file uploaded from another device: a `.upload` share pointing at the stored file,
+    /// plus a `shared` event (CONCEPT.md "Upload from the browser into the inbox folder").
+    @discardableResult
+    public func recordUpload(id: UUID = UUID(), filename: String, size: Int64, contentType: String?,
+                             storedPath: String, from deviceId: UUID? = nil) throws -> Share {
+        try dbQueue.write { db in
+            var share = Share(id: id, kind: .upload, title: filename, storedPath: storedPath,
+                              size: size, contentType: contentType,
+                              originDeviceId: deviceId ?? self.macDeviceId)
+            try share.insert(db)
+            var event = Event(shareId: share.id, action: .shared, deviceId: deviceId)
+            try event.insert(db)
+            return share
+        }
+    }
+
     @discardableResult
     public func record(_ event: Event) throws -> Event {
         try dbQueue.write { db in

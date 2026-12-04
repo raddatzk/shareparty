@@ -40,6 +40,9 @@ final class ServerController {
     /// stay stable so it can be typed or bookmarked on the other device — so it is random, then saved.
     let port: Int
 
+    /// Upload size cap (CONCEPT.md "Still to decide" leaves the exact value open; 2 GiB for now).
+    static let maxUploadBytes = 2 << 30
+
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var store: Store?
     @ObservationIgnored private let credentials: Credentials
@@ -80,11 +83,13 @@ final class ServerController {
                 dnsNames: dnsNames,
                 ipv4: interfaces.map(\.bytes) + [[127, 0, 0, 1]]
             )
+            let uploads = Uploads(directory: support.appending(path: "inbox"),
+                                  maxBytes: Self.maxUploadBytes)
             let server = SharepartyServer(
                 store: store,
                 web: try Self.bundleWeb(),
                 credentials: credentials,
-                configuration: .init(port: port, tls: identity)
+                configuration: .init(port: port, tls: identity, uploads: uploads)
             )
 
             self.store = store

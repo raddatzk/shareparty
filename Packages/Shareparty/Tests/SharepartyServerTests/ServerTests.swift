@@ -1,4 +1,5 @@
 import Foundation
+import HTTPTypes
 import Hummingbird
 import HummingbirdTesting
 import Testing
@@ -7,7 +8,7 @@ import SharepartyCore
 
 @Suite struct ServerTests {
     /// A server backed by an in-memory store, with light Argon2id parameters so tests are fast.
-    private func setup(password: String? = nil) throws -> SharepartyServer {
+    private func setup(password: String? = nil, uploadsDir: URL? = nil, maxUploadBytes: Int = 10 * 1024 * 1024) throws -> SharepartyServer {
         let store = try Store(url: nil, macDeviceName: "Test Mac")
         let credentials = Credentials(store: InMemorySecretStore(), opsLimit: 1, memLimitBytes: 8 * 1024 * 1024)
         if let password { try credentials.setPassword(password) }
@@ -15,7 +16,13 @@ import SharepartyCore
             "index.html": WebAsset(data: Array("<!doctype html><title>shareparty</title>".utf8),
                                    contentType: "text/html"),
         ])
-        return SharepartyServer(store: store, web: web, credentials: credentials, configuration: .init(port: 0))
+        let uploads = Uploads(directory: uploadsDir ?? Self.uniqueUploadsDir(), maxBytes: maxUploadBytes)
+        return SharepartyServer(store: store, web: web, credentials: credentials,
+                                configuration: .init(port: 0, uploads: uploads))
+    }
+
+    static func uniqueUploadsDir() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("sp-test-\(UUID().uuidString)", isDirectory: true)
     }
 
     /// Same-origin headers so the CSRF middleware lets a state-changing request through.
@@ -177,6 +184,77 @@ import SharepartyCore
                 #expect(String(buffer: response.body).contains("T"))
                 #expect(String(buffer: response.body).range(of: #""createdAt":"20"#) != nil)
             }
+        }
+    }
+
+    // MARK: - Uploads
+
+    private func upload(_ client: some TestClientProtocol, cookie: String, filename: String,
+                        bytes: String) async throws -> (status: HTTPResponse.Status, id: String) {
+        var headers = sameOrigin
+        headers[.cookie] = cookie
+        headers[.contentType] = "text/plain"
+        headers[HTTPField.Name("X-Filename")!] = filename
+        var result = (status: HTTPResponse.Status.ok, id: "")
+        try await client.execute(uri: "/api/shares/upload", method: .post, headers: headers,
+                                 body: ByteBuffer(string: bytes)) { response in
+            result.status = response.status
+            if response.status == .created {
+                result.id = try JSONDecoder().decode(CreatedShare.self, from: Data(response.body.readableBytesView)).id
+            }
+        }
+        return result
+    }
+
+    @Test func uploadStoresAFileAndLogsIt() async throws {
+        let dir = Self.uniqueUploadsDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let app = Application(router: try setup(password: "pw", uploadsDir: dir).router())
+        try await app.test(.router) { client in
+            let cookie = try await login(client, password: "pw")
+            let result = try await upload(client, cookie: cookie, filename: "notes.txt", bytes: "hello world")
+            #expect(result.status == .created)
+
+            try await client.execute(uri: "/api/shares", method: .get, headers: [.cookie: cookie]) { response in
+                let body = String(buffer: response.body)
+                #expect(body.contains("notes.txt"))
+                #expect(body.contains("\"upload\""))
+            }
+            let stored = dir.appendingPathComponent(result.id).appendingPathComponent("notes.txt")
+            #expect(try String(contentsOf: stored, encoding: .utf8) == "hello world")
+        }
+    }
+
+    @Test func withdrawingAnUploadPurgesTheFile() async throws {
+        let dir = Self.uniqueUploadsDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let app = Application(router: try setup(password: "pw", uploadsDir: dir).router())
+        try await app.test(.router) { client in
+            let cookie = try await login(client, password: "pw")
+            let result = try await upload(client, cookie: cookie, filename: "secret.bin", bytes: "payload")
+            let folder = dir.appendingPathComponent(result.id)
+            #expect(FileManager.default.fileExists(atPath: folder.path))
+
+            var headers = sameOrigin
+            headers[.cookie] = cookie
+            try await client.execute(uri: "/api/shares/\(result.id)/withdraw", method: .post, headers: headers) { response in
+                #expect(response.status == .ok)
+                #expect(String(buffer: response.body).contains("\"purged\""))
+            }
+            #expect(FileManager.default.fileExists(atPath: folder.path) == false)
+        }
+    }
+
+    @Test func uploadOverTheLimitIsRejected() async throws {
+        let dir = Self.uniqueUploadsDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let app = Application(router: try setup(password: "pw", uploadsDir: dir, maxUploadBytes: 4).router())
+        try await app.test(.router) { client in
+            let cookie = try await login(client, password: "pw")
+            let result = try await upload(client, cookie: cookie, filename: "big.txt", bytes: "too many bytes")
+            #expect(result.status == .contentTooLarge)
+            // The partial file was cleaned up.
+            #expect((try? FileManager.default.contentsOfDirectory(atPath: dir.path))?.isEmpty ?? true)
         }
     }
 
