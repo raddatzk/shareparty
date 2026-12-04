@@ -40,10 +40,15 @@ final class StatusItemController {
         }
 
         popover.behavior = .transient
-        popover.contentViewController = NSHostingController(
+        let hosting = NSHostingController(
             rootView: PopoverView(server: server,
                                   openSettings: { [weak self] in self?.openSettings() },
                                   openActivity: { [weak self] in self?.openActivity() }))
+        // Report the SwiftUI content's size to the popover, so it sizes (and positions) itself to the
+        // actual content. Without this the popover works from a stale size: a long inbox clipped its
+        // top, a short one left it hanging well below the menu bar icon.
+        hosting.sizingOptions = .preferredContentSize
+        popover.contentViewController = hosting
 
         observeStatus()
     }
