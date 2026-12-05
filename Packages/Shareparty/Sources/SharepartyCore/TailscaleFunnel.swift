@@ -42,13 +42,15 @@ public struct TailscaleFunnel: Sendable {
 
     public init(executable: URL) { self.executable = executable }
 
-    /// The CLI, when Tailscale is installed: the standalone `tailscale` binary or the one inside the
-    /// Mac app bundle.
+    /// The CLI, when Tailscale is installed. Prefers a real `tailscale` CLI (the app's "Install CLI"
+    /// shim at `/usr/local/bin`, or Homebrew's binary) over the Mac app's combined binary: that one
+    /// runs as the GUI unless the environment looks like a shell launch (see `runBlocking`), so it is
+    /// only the last resort.
     public static func locate() -> TailscaleFunnel? {
         let candidates = [
-            "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
             "/usr/local/bin/tailscale",
             "/opt/homebrew/bin/tailscale",
+            "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
         ]
         return candidates
             .first { FileManager.default.isExecutableFile(atPath: $0) }
@@ -219,6 +221,16 @@ public struct TailscaleFunnel: Sendable {
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
+        // The macOS Tailscale app ships one combined binary that launches the GUI unless it looks like
+        // a shell/CLI invocation, which it decides from the presence of SHLVL/TERM — that is exactly
+        // why the `/usr/local/bin/tailscale` shim is a `sh` wrapper (it sets SHLVL). A GUI-launched app
+        // like shareparty hands its children a sparse environment with neither, so the binary would try
+        // to open the GUI and print a non-JSON message with exit 0 ("Unexpected answer from Tailscale.").
+        // Force CLI mode by making the child look shell-launched.
+        var environment = ProcessInfo.processInfo.environment
+        if environment["SHLVL"] == nil { environment["SHLVL"] = "1" }
+        if environment["TERM"] == nil { environment["TERM"] = "dumb" }
+        process.environment = environment
         let out = Pipe(), err = Pipe()
         process.standardOutput = out
         process.standardError = err
