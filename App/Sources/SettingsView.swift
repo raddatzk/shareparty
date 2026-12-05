@@ -173,6 +173,12 @@ private struct InternetSettings: View {
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             status
+            if enabled, !server.contentEncryptionEnabled {
+                Label("Recommended with the internet path on: also turn on Content encryption below, so a proxy that inspects TLS (a corporate root certificate) sees only ciphertext.", systemImage: "lock.open")
+                    .font(.caption)
+                    .foregroundStyle(.tint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .alert("Make shareparty reachable from the internet?", isPresented: $confirming) {
             Button("Turn On") { enabled = true; server.setFunnelEnabled(true) }
