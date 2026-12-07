@@ -1,4 +1,5 @@
 import AppKit
+import SharepartyCore
 import SwiftUI
 
 /// The Settings window (CONCEPT.md "Settings"): launch at login, the server port and inbox folder,
@@ -9,11 +10,11 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            GeneralSettings(initialEnabled: LaunchAtLogin.isEnabled)
+            GeneralSettings(server: server, initialEnabled: LaunchAtLogin.isEnabled)
             ConnectionSettings(server: server,
                                initialMode: server.portMode,
                                initialFixedPort: server.fixedPort)
-            InternetSettings(server: server, initialEnabled: server.funnelEnabled)
+            InternetSettings(server: server)
             ContentEncryptionSettings(server: server)
             PasswordSettings(server: server)
         }
@@ -24,10 +25,12 @@ struct SettingsView: View {
 }
 
 private struct GeneralSettings: View {
+    let server: ServerController
     @State private var launchAtLogin: Bool
     @State private var error: String?
 
-    init(initialEnabled: Bool) {
+    init(server: ServerController, initialEnabled: Bool) {
+        self.server = server
         _launchAtLogin = State(initialValue: initialEnabled)
     }
 
@@ -46,6 +49,31 @@ private struct GeneralSettings: View {
             if let error {
                 Text(error).font(.caption).foregroundStyle(.red)
             }
+            AutoOffPicker(title: "Turn the server off",
+                          minutes: server.serverAutoOffMinutes,
+                          offAt: server.serverOffAt,
+                          set: server.setServerAutoOff(minutes:))
+        }
+    }
+}
+
+/// Chooses after how long something switched on turns itself off again (CONCEPT.md "Automatic off"),
+/// and says when that will be while it is on.
+private struct AutoOffPicker: View {
+    let title: String
+    let minutes: Int
+    let offAt: Date?
+    let set: (Int) -> Void
+
+    var body: some View {
+        Picker(title, selection: Binding(get: { minutes }, set: set)) {
+            ForEach(AutoOff.choices, id: \.self) { choice in
+                Text(AutoOff.label(minutes: choice)).tag(choice)
+            }
+        }
+        if let offAt {
+            Text("Turns off at \(offAt.formatted(date: .omitted, time: .shortened)).")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 }
@@ -154,26 +182,25 @@ private struct ConnectionSettings: View {
 /// explicit decision, so it asks for confirmation and spells out what becomes reachable.
 private struct InternetSettings: View {
     let server: ServerController
-    @State private var enabled: Bool
     @State private var confirming = false
-
-    init(server: ServerController, initialEnabled: Bool) {
-        self.server = server
-        _enabled = State(initialValue: initialEnabled)
-    }
 
     var body: some View {
         Section("Internet access") {
+            // The exposure is confirmed once; afterwards it is also switchable from the popover.
             Toggle("Reachable from the internet (Tailscale Funnel)", isOn: Binding(
-                get: { enabled },
+                get: { server.funnelEnabled },
                 set: { newValue in
-                    if newValue { confirming = true } else { enabled = false; server.setFunnelEnabled(false) }
+                    if newValue, !server.funnelConfirmed { confirming = true } else { server.setFunnelEnabled(newValue) }
                 }))
-            Text("Publishes shareparty at a public https://…ts.net address through Tailscale, for devices that can’t reach this Mac directly. Anyone who has the address reaches the login page; everything else needs the password. Turned off whenever shareparty quits and back on at the next start.")
+            Text("Publishes shareparty at a public https://…ts.net address through Tailscale, for devices that can’t reach this Mac directly. Anyone who has the address reaches the login page; everything else needs the password. Turning it on starts the server; it is off whenever shareparty quits and back on at the next start unless its time has run out.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            AutoOffPicker(title: "Turn internet access off",
+                          minutes: server.funnelAutoOffMinutes,
+                          offAt: server.funnelOffAt,
+                          set: server.setFunnelAutoOff(minutes:))
             status
-            if enabled, !server.contentEncryptionEnabled {
+            if server.funnelEnabled, !server.contentEncryptionEnabled {
                 Label("Recommended with the internet path on: also turn on Content encryption below, so a proxy that inspects TLS (a corporate root certificate) sees only ciphertext.", systemImage: "lock.open")
                     .font(.caption)
                     .foregroundStyle(.tint)
@@ -181,7 +208,7 @@ private struct InternetSettings: View {
             }
         }
         .alert("Make shareparty reachable from the internet?", isPresented: $confirming) {
-            Button("Turn On") { enabled = true; server.setFunnelEnabled(true) }
+            Button("Turn On") { server.setFunnelEnabled(true) }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Tailscale Funnel gives this Mac a public address. Anyone on the internet who knows or finds it can open the login page and try passwords; repeated failures are slowed down, up to 5 minutes between tries per address. Tailscale’s servers relay the connection but it stays encrypted all the way to this Mac. Use a strong password.")

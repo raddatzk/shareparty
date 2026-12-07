@@ -15,6 +15,10 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 14) {
             header
 
+            if !server.needsSetup, server.funnelConfirmed {
+                funnelRow
+            }
+
             if case .failed(let message) = server.state {
                 VStack(alignment: .leading, spacing: 6) {
                     Label("The server could not start", systemImage: "exclamationmark.triangle.fill")
@@ -73,9 +77,56 @@ struct PopoverView: View {
         switch server.state {
         case .stopped: "Off"
         case .starting: "Starting…"
-        case .running: "On"
+        case .running: server.serverOffAt.map { "On until \(clockTime($0))" } ?? "On"
         case .failed: "Error"
         }
+    }
+
+    /// Quick switch for the internet path, offered once its exposure was confirmed in Settings. Works
+    /// while the server is off too: turning it on starts the server. Shows when it turns itself off.
+    private var funnelRow: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "globe")
+                .foregroundStyle(server.funnelURL != nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                .frame(width: 16)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Internet access").font(.caption)
+                funnelDetail.font(.caption2).lineLimit(2)
+            }
+            Spacer(minLength: 4)
+            if let url = server.funnelURL {
+                Button {
+                    copyToPasteboard(url)
+                } label: { Image(systemName: "doc.on.doc") }
+                    .buttonStyle(.borderless)
+                    .help("Copy \(url)")
+            }
+            Toggle("Internet access", isOn: Binding(get: { server.funnelEnabled },
+                                                    set: { server.setFunnelEnabled($0) }))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+        }
+    }
+
+    @ViewBuilder private var funnelDetail: some View {
+        switch server.funnelState {
+        case .off:
+            Text("Off").foregroundStyle(.secondary)
+        case .waitingForServer:
+            Text("Waiting for the server…").foregroundStyle(.secondary)
+        case .working:
+            Text("Talking to Tailscale…").foregroundStyle(.secondary)
+        case .on:
+            Text(server.funnelOffAt.map { "Public until \(clockTime($0))" } ?? "Public, no time limit")
+                .foregroundStyle(.secondary)
+        case .unavailable(let reason), .failed(let reason):
+            Text(reason).foregroundStyle(.orange).help(reason)
+        }
+    }
+
+    private func clockTime(_ date: Date) -> String {
+        date.formatted(date: .omitted, time: .shortened)
     }
 
     /// The reachable URLs and the CA fingerprint, tucked into a submenu so they don't crowd the main

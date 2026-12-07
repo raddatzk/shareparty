@@ -77,6 +77,22 @@ final class ServerController {
     /// The public URL while Funnel is on, else nil.
     var funnelURL: String? { if case let .on(url) = funnelState { url } else { nil } }
 
+    /// Whether the Mac owner wants the internet path. Persisted (`funnelEnabled`): when set, Funnel is
+    /// turned on at every start (pointing at the port then bound) and always off when the app quits.
+    private(set) var funnelEnabled: Bool
+    /// True once the owner has confirmed the exposure (turned the internet path on from Settings at
+    /// least once); from then on the popover offers a quick on/off switch for it.
+    private(set) var funnelConfirmed: Bool
+    /// When the internet path turns itself off (CONCEPT.md "Automatic off"), or nil. Persisted, so a
+    /// deadline that passes while the app isn't running still applies at the next launch.
+    private(set) var funnelOffAt: Date?
+    /// When the server turns itself off, or nil. Counted from each start by the owner; restarts for a
+    /// settings change keep it.
+    private(set) var serverOffAt: Date?
+    /// Minutes after which the internet path / the server turn off again; 0 = never. Persisted.
+    private(set) var funnelAutoOffMinutes: Int
+    private(set) var serverAutoOffMinutes: Int
+
     /// Upload size cap (CONCEPT.md "Still to decide" leaves the exact value open; 2 GiB for now).
     static let maxUploadBytes = 2 << 30
 
@@ -89,6 +105,9 @@ final class ServerController {
     /// Funnel operations run one after another, each waiting for the previous one, so a quick
     /// on/off/on or a restart can never interleave CLI calls.
     @ObservationIgnored private var funnelOperation: Task<Void, Never>?
+    /// The pending automatic-off timers (see `funnelOffAt` / `serverOffAt`).
+    @ObservationIgnored private var funnelOffTimer: Task<Void, Never>?
+    @ObservationIgnored private var serverOffTimer: Task<Void, Never>?
 
     /// Host names/addresses the server is reachable at (without the port). Combined with `port` to
     /// build `addresses`; recomputed when the bound port becomes known.
@@ -100,8 +119,35 @@ final class ServerController {
         self.needsSetup = ((try? credentials.hasPassword()) ?? false) == false
         // In automatic mode the real port is only known once the server has bound (port 0 until then).
         self.port = Self.portMode == .fixed ? Self.fixedPort : 0
-        self.funnelState = Self.funnelEnabled ? .waitingForServer : .off
+
+        let defaults = UserDefaults.standard
+        let funnelMinutes = defaults.object(forKey: Keys.funnelAutoOff) == nil
+            ? Self.defaultFunnelAutoOffMinutes : defaults.integer(forKey: Keys.funnelAutoOff)
+        self.funnelAutoOffMinutes = funnelMinutes
+        self.serverAutoOffMinutes = defaults.integer(forKey: Keys.serverAutoOff)
+        let wasEnabled = defaults.bool(forKey: Keys.funnelEnabled)
+        // A deadline that ran out while the app wasn't running turns the internet path off for good.
+        let resumed = AutoOff.resume(wanted: wasEnabled, offAt: defaults.object(forKey: Keys.funnelOffAt) as? Date,
+                                     minutes: funnelMinutes, now: .now)
+        self.funnelEnabled = resumed.wanted
+        self.funnelOffAt = resumed.offAt
+        self.funnelConfirmed = defaults.bool(forKey: Keys.funnelConfirmed) || wasEnabled
+        self.funnelState = resumed.wanted ? .waitingForServer : .off
+        defaults.set(resumed.wanted, forKey: Keys.funnelEnabled)
+        scheduleFunnelOff()
     }
+
+    private enum Keys {
+        static let funnelEnabled = "funnelEnabled"
+        static let funnelConfirmed = "funnelConfirmed"
+        static let funnelOffAt = "funnelOffAt"
+        static let funnelAutoOff = "funnelAutoOffMinutes"
+        static let serverAutoOff = "serverAutoOffMinutes"
+    }
+
+    /// The internet path turns off after an hour unless the owner chooses otherwise; the server
+    /// (LAN only) stays on.
+    static let defaultFunnelAutoOffMinutes = 60
 
     var isRunning: Bool { state == .running }
 
@@ -155,6 +201,11 @@ final class ServerController {
             self.fingerprint = try ca.fingerprint
             recomputeAddresses()
             self.state = .running
+            // A fresh start by the owner starts the automatic-off clock; a restart keeps it running.
+            if serverOffAt == nil {
+                serverOffAt = AutoOff.deadline(minutes: serverAutoOffMinutes, from: .now)
+                scheduleServerOff()
+            }
 
             // Import files handed over by the sandboxed Share Extension through the App Group outbox.
             let watcher = OutboxWatcher(store: store, uploads: uploads) { [weak self] in
@@ -193,7 +244,15 @@ final class ServerController {
         }
     }
 
+    /// Stops the server for the owner (toggle, automatic off): also ends its automatic-off clock.
     func stop() {
+        teardown()
+        serverOffAt = nil
+        scheduleServerOff()
+    }
+
+    /// Stops the server without touching the automatic-off clock (used by `restart`).
+    private func teardown() {
         // The public path must never point at a server that isn't running.
         if funnelState != .off { syncFunnel(serverPort: nil) }
         outboxWatcher?.stop()
@@ -354,7 +413,7 @@ final class ServerController {
     /// lets the listening socket close before rebinding, which matters when the port is unchanged.
     private func restart() {
         guard isRunning || state == .starting else { return }
-        stop()
+        teardown()
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(300))
             if task == nil, !needsSetup { start() }
@@ -439,21 +498,75 @@ final class ServerController {
 
     // MARK: - Tailscale Funnel
 
-    /// Whether the Mac owner opted into the internet path. Persisted: when set, Funnel is turned on at
-    /// every start (pointing at the port then bound) and always off when the app quits.
-    static var funnelEnabled: Bool { UserDefaults.standard.bool(forKey: "funnelEnabled") }
-    var funnelEnabled: Bool { Self.funnelEnabled }
-
-    /// Turns the internet path on or off and remembers the choice.
+    /// Turns the internet path on or off and remembers the choice. Turning it on starts the automatic-off
+    /// clock, and starts the server too if it is off — the public address is useless without it.
     func setFunnelEnabled(_ enabled: Bool) {
-        UserDefaults.standard.set(enabled, forKey: "funnelEnabled")
+        funnelEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: Keys.funnelEnabled)
+        if enabled, !funnelConfirmed {
+            funnelConfirmed = true
+            UserDefaults.standard.set(true, forKey: Keys.funnelConfirmed)
+        }
+        funnelOffAt = enabled ? AutoOff.deadline(minutes: funnelAutoOffMinutes, from: .now) : nil
+        scheduleFunnelOff()
         syncFunnel(serverPort: isRunning && port > 0 ? port : nil)
+        if enabled, task == nil, !needsSetup { start() }
+    }
+
+    /// How long the internet path stays on; applies from now if it is on.
+    func setFunnelAutoOff(minutes: Int) {
+        funnelAutoOffMinutes = max(0, minutes)
+        UserDefaults.standard.set(funnelAutoOffMinutes, forKey: Keys.funnelAutoOff)
+        guard funnelEnabled else { return }
+        funnelOffAt = AutoOff.deadline(minutes: funnelAutoOffMinutes, from: .now)
+        scheduleFunnelOff()
+    }
+
+    /// How long the server stays on; applies from now if it is running.
+    func setServerAutoOff(minutes: Int) {
+        serverAutoOffMinutes = max(0, minutes)
+        UserDefaults.standard.set(serverAutoOffMinutes, forKey: Keys.serverAutoOff)
+        guard isRunning || state == .starting else { return }
+        serverOffAt = AutoOff.deadline(minutes: serverAutoOffMinutes, from: .now)
+        scheduleServerOff()
+    }
+
+    // MARK: - Automatic off
+
+    /// (Re)arms the timer for `funnelOffAt` and persists the deadline. The continuous clock keeps
+    /// counting while the Mac sleeps, so a deadline passed during sleep fires right after wake.
+    private func scheduleFunnelOff() {
+        UserDefaults.standard.set(funnelOffAt, forKey: Keys.funnelOffAt)
+        funnelOffTimer?.cancel()
+        funnelOffTimer = Self.timer(until: funnelOffAt) { [weak self] offAt in
+            guard let self, self.funnelOffAt == offAt else { return }
+            self.setFunnelEnabled(false)
+        }
+    }
+
+    private func scheduleServerOff() {
+        serverOffTimer?.cancel()
+        serverOffTimer = Self.timer(until: serverOffAt) { [weak self] offAt in
+            guard let self, self.serverOffAt == offAt else { return }
+            if self.isRunning || self.state == .starting { self.stop() } else { self.serverOffAt = nil }
+        }
+    }
+
+    private static func timer(until deadline: Date?,
+                              fire: @escaping @MainActor (Date) -> Void) -> Task<Void, Never>? {
+        guard let deadline else { return nil }
+        return Task { @MainActor in
+            let delay = max(0, deadline.timeIntervalSinceNow)
+            try? await Task.sleep(for: .seconds(delay), tolerance: .seconds(1), clock: .continuous)
+            guard !Task.isCancelled else { return }
+            fire(deadline)
+        }
     }
 
     /// Brings Funnel in line with the wanted state: on for `serverPort` when enabled and the server is
     /// up, off otherwise. Turning off only ever removes shareparty's own handler.
     private func syncFunnel(serverPort: Int?) {
-        let wanted = Self.funnelEnabled
+        let wanted = funnelEnabled
         if wanted, serverPort == nil { funnelState = .waitingForServer }
         else if wanted { funnelState = .working }
         else if funnelState != .off { funnelState = .working }
@@ -463,7 +576,7 @@ final class ServerController {
             await previous?.value
             let next = await Self.applyFunnel(wanted: wanted, serverPort: serverPort)
             // A later call may have changed what's wanted; only the newest operation's result counts.
-            guard let self, Self.funnelEnabled == wanted else { return }
+            guard let self, self.funnelEnabled == wanted else { return }
             if wanted, serverPort == nil { self.funnelState = .waitingForServer } else { self.funnelState = next }
         }
     }
