@@ -83,15 +83,13 @@ final class ServerController {
     /// True once the owner has confirmed the exposure (turned the internet path on from Settings at
     /// least once); from then on the popover offers a quick on/off switch for it.
     private(set) var funnelConfirmed: Bool
-    /// When the internet path turns itself off (CONCEPT.md "Automatic off"), or nil. Persisted, so a
-    /// deadline that passes while the app isn't running still applies at the next launch.
-    private(set) var funnelOffAt: Date?
-    /// When the server turns itself off, or nil. Counted from each start by the owner; restarts for a
-    /// settings change keep it.
-    private(set) var serverOffAt: Date?
-    /// Minutes after which the internet path / the server turn off again; 0 = never. Persisted.
-    private(set) var funnelAutoOffMinutes: Int
-    private(set) var serverAutoOffMinutes: Int
+    /// When shareparty turns itself off — the server and the internet path with it (CONCEPT.md
+    /// "Automatic off") — or nil. One clock for both: it starts when the owner turns the server or the
+    /// internet path on; restarts for a settings change keep it. Persisted, so a deadline that passes
+    /// while the app isn't running still drops the internet path at the next launch.
+    private(set) var offAt: Date?
+    /// Minutes after which shareparty turns itself off; 0 = never. Persisted.
+    private(set) var autoOffMinutes: Int
 
     /// Upload size cap (CONCEPT.md "Still to decide" leaves the exact value open; 2 GiB for now).
     static let maxUploadBytes = 2 << 30
@@ -105,9 +103,9 @@ final class ServerController {
     /// Funnel operations run one after another, each waiting for the previous one, so a quick
     /// on/off/on or a restart can never interleave CLI calls.
     @ObservationIgnored private var funnelOperation: Task<Void, Never>?
-    /// The pending automatic-off timers (see `funnelOffAt` / `serverOffAt`).
-    @ObservationIgnored private var funnelOffTimer: Task<Void, Never>?
-    @ObservationIgnored private var serverOffTimer: Task<Void, Never>?
+    /// The pending automatic-off timer (see `offAt`) and its warning notification.
+    @ObservationIgnored private var offTimer: Task<Void, Never>?
+    @ObservationIgnored private let notifier = AutoOffNotifier()
 
     /// Host names/addresses the server is reachable at (without the port). Combined with `port` to
     /// build `addresses`; recomputed when the bound port becomes known.
@@ -121,33 +119,48 @@ final class ServerController {
         self.port = Self.portMode == .fixed ? Self.fixedPort : 0
 
         let defaults = UserDefaults.standard
-        let funnelMinutes = defaults.object(forKey: Keys.funnelAutoOff) == nil
-            ? Self.defaultFunnelAutoOffMinutes : defaults.integer(forKey: Keys.funnelAutoOff)
-        self.funnelAutoOffMinutes = funnelMinutes
-        self.serverAutoOffMinutes = defaults.integer(forKey: Keys.serverAutoOff)
+        Self.migrateAutoOff(defaults)
+        let minutes = defaults.object(forKey: Keys.autoOffMinutes) == nil
+            ? Self.defaultAutoOffMinutes : defaults.integer(forKey: Keys.autoOffMinutes)
+        self.autoOffMinutes = minutes
         let wasEnabled = defaults.bool(forKey: Keys.funnelEnabled)
-        // A deadline that ran out while the app wasn't running turns the internet path off for good.
-        let resumed = AutoOff.resume(wanted: wasEnabled, offAt: defaults.object(forKey: Keys.funnelOffAt) as? Date,
-                                     minutes: funnelMinutes, now: .now)
+        // A deadline that ran out while the app wasn't running turns the internet path off for good; a
+        // pending one is kept, so relaunching (e.g. at login) doesn't extend the public window.
+        let resumed = AutoOff.resume(wanted: wasEnabled, offAt: defaults.object(forKey: Keys.offAt) as? Date,
+                                     minutes: minutes, now: .now)
         self.funnelEnabled = resumed.wanted
-        self.funnelOffAt = resumed.offAt
+        self.offAt = resumed.offAt
         self.funnelConfirmed = defaults.bool(forKey: Keys.funnelConfirmed) || wasEnabled
         self.funnelState = resumed.wanted ? .waitingForServer : .off
         defaults.set(resumed.wanted, forKey: Keys.funnelEnabled)
-        scheduleFunnelOff()
+        notifier.onKeepOn = { [weak self] in self?.resetAutoOff() }
+        scheduleAutoOff()
     }
 
     private enum Keys {
         static let funnelEnabled = "funnelEnabled"
         static let funnelConfirmed = "funnelConfirmed"
-        static let funnelOffAt = "funnelOffAt"
-        static let funnelAutoOff = "funnelAutoOffMinutes"
-        static let serverAutoOff = "serverAutoOffMinutes"
+        static let offAt = "autoOffAt"
+        static let autoOffMinutes = "autoOffMinutes"
     }
 
-    /// The internet path turns off after an hour unless the owner chooses otherwise; the server
-    /// (LAN only) stays on.
-    static let defaultFunnelAutoOffMinutes = 60
+    /// shareparty turns itself off after an hour unless the owner chooses otherwise.
+    static let defaultAutoOffMinutes = 60
+
+    /// 0.3.3 had separate clocks for the server and the internet path; carry over a server duration the
+    /// owner chose and the internet path's pending deadline, then drop the old keys.
+    private static func migrateAutoOff(_ defaults: UserDefaults) {
+        if defaults.object(forKey: Keys.autoOffMinutes) == nil {
+            let server = defaults.integer(forKey: "serverAutoOffMinutes")
+            if server > 0 { defaults.set(server, forKey: Keys.autoOffMinutes) }
+        }
+        if defaults.object(forKey: Keys.offAt) == nil, let old = defaults.object(forKey: "funnelOffAt") as? Date {
+            defaults.set(old, forKey: Keys.offAt)
+        }
+        for key in ["serverAutoOffMinutes", "funnelAutoOffMinutes", "funnelOffAt"] {
+            defaults.removeObject(forKey: key)
+        }
+    }
 
     var isRunning: Bool { state == .running }
 
@@ -202,9 +215,9 @@ final class ServerController {
             recomputeAddresses()
             self.state = .running
             // A fresh start by the owner starts the automatic-off clock; a restart keeps it running.
-            if serverOffAt == nil {
-                serverOffAt = AutoOff.deadline(minutes: serverAutoOffMinutes, from: .now)
-                scheduleServerOff()
+            if offAt == nil {
+                offAt = AutoOff.deadline(minutes: autoOffMinutes, from: .now)
+                scheduleAutoOff()
             }
 
             // Import files handed over by the sandboxed Share Extension through the App Group outbox.
@@ -247,8 +260,8 @@ final class ServerController {
     /// Stops the server for the owner (toggle, automatic off): also ends its automatic-off clock.
     func stop() {
         teardown()
-        serverOffAt = nil
-        scheduleServerOff()
+        offAt = nil
+        scheduleAutoOff()
     }
 
     /// Stops the server without touching the automatic-off clock (used by `restart`).
@@ -507,59 +520,48 @@ final class ServerController {
             funnelConfirmed = true
             UserDefaults.standard.set(true, forKey: Keys.funnelConfirmed)
         }
-        funnelOffAt = enabled ? AutoOff.deadline(minutes: funnelAutoOffMinutes, from: .now) : nil
-        scheduleFunnelOff()
+        // The automatic-off clock keeps running (starting the server below starts it if it was off).
         syncFunnel(serverPort: isRunning && port > 0 ? port : nil)
         if enabled, task == nil, !needsSetup { start() }
     }
 
-    /// How long the internet path stays on; applies from now if it is on.
-    func setFunnelAutoOff(minutes: Int) {
-        funnelAutoOffMinutes = max(0, minutes)
-        UserDefaults.standard.set(funnelAutoOffMinutes, forKey: Keys.funnelAutoOff)
-        guard funnelEnabled else { return }
-        funnelOffAt = AutoOff.deadline(minutes: funnelAutoOffMinutes, from: .now)
-        scheduleFunnelOff()
-    }
-
-    /// How long the server stays on; applies from now if it is running.
-    func setServerAutoOff(minutes: Int) {
-        serverAutoOffMinutes = max(0, minutes)
-        UserDefaults.standard.set(serverAutoOffMinutes, forKey: Keys.serverAutoOff)
-        guard isRunning || state == .starting else { return }
-        serverOffAt = AutoOff.deadline(minutes: serverAutoOffMinutes, from: .now)
-        scheduleServerOff()
-    }
-
     // MARK: - Automatic off
 
-    /// (Re)arms the timer for `funnelOffAt` and persists the deadline. The continuous clock keeps
-    /// counting while the Mac sleeps, so a deadline passed during sleep fires right after wake.
-    private func scheduleFunnelOff() {
-        UserDefaults.standard.set(funnelOffAt, forKey: Keys.funnelOffAt)
-        funnelOffTimer?.cancel()
-        funnelOffTimer = Self.timer(until: funnelOffAt) { [weak self] offAt in
-            guard let self, self.funnelOffAt == offAt else { return }
-            self.setFunnelEnabled(false)
-        }
+    /// How long shareparty stays on; counts from now if it is on.
+    func setAutoOff(minutes: Int) {
+        autoOffMinutes = max(0, minutes)
+        UserDefaults.standard.set(autoOffMinutes, forKey: Keys.autoOffMinutes)
+        resetAutoOff()
     }
 
-    private func scheduleServerOff() {
-        serverOffTimer?.cancel()
-        serverOffTimer = Self.timer(until: serverOffAt) { [weak self] offAt in
-            guard let self, self.serverOffAt == offAt else { return }
-            if self.isRunning || self.state == .starting { self.stop() } else { self.serverOffAt = nil }
-        }
+    /// Starts the automatic-off clock over from now (the popover's and Settings' reset, and the
+    /// notification's "Keep on"). No-op while the server is off.
+    func resetAutoOff() {
+        guard isRunning || state == .starting else { return }
+        offAt = AutoOff.deadline(minutes: autoOffMinutes, from: .now)
+        scheduleAutoOff()
     }
 
-    private static func timer(until deadline: Date?,
-                              fire: @escaping @MainActor (Date) -> Void) -> Task<Void, Never>? {
-        guard let deadline else { return nil }
-        return Task { @MainActor in
+    /// (Re)arms the timer for `offAt`, persists the deadline and schedules the warning notification.
+    /// When it fires, the internet path is dropped (so it doesn't come back with the next start) and the
+    /// server stops. The continuous clock keeps counting while the Mac sleeps, so a deadline passed
+    /// during sleep fires right after wake.
+    private func scheduleAutoOff() {
+        UserDefaults.standard.set(offAt, forKey: Keys.offAt)
+        notifier.schedule(offAt: offAt)
+        offTimer?.cancel()
+        guard let deadline = offAt else { offTimer = nil; return }
+        offTimer = Task { @MainActor [weak self] in
             let delay = max(0, deadline.timeIntervalSinceNow)
             try? await Task.sleep(for: .seconds(delay), tolerance: .seconds(1), clock: .continuous)
-            guard !Task.isCancelled else { return }
-            fire(deadline)
+            guard !Task.isCancelled, let self, self.offAt == deadline else { return }
+            if self.funnelEnabled { self.setFunnelEnabled(false) }
+            if self.isRunning || self.state == .starting {
+                self.stop()
+            } else {
+                self.offAt = nil
+                self.scheduleAutoOff()
+            }
         }
     }
 

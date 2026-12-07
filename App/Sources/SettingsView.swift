@@ -49,32 +49,30 @@ private struct GeneralSettings: View {
             if let error {
                 Text(error).font(.caption).foregroundStyle(.red)
             }
-            AutoOffPicker(title: "Turn the server off",
-                          minutes: server.serverAutoOffMinutes,
-                          offAt: server.serverOffAt,
-                          set: server.setServerAutoOff(minutes:))
-        }
-    }
-}
-
-/// Chooses after how long something switched on turns itself off again (CONCEPT.md "Automatic off"),
-/// and says when that will be while it is on.
-private struct AutoOffPicker: View {
-    let title: String
-    let minutes: Int
-    let offAt: Date?
-    let set: (Int) -> Void
-
-    var body: some View {
-        Picker(title, selection: Binding(get: { minutes }, set: set)) {
-            ForEach(AutoOff.choices, id: \.self) { choice in
-                Text(AutoOff.label(minutes: choice)).tag(choice)
+            // One clock for the server and the internet path (CONCEPT.md "Automatic off").
+            Picker("Turn shareparty off", selection: Binding(get: { server.autoOffMinutes },
+                                                             set: { server.setAutoOff(minutes: $0) })) {
+                ForEach(AutoOff.choices, id: \.self) { choice in
+                    Text(AutoOff.label(minutes: choice)).tag(choice)
+                }
+            }
+            HStack(alignment: .firstTextBaseline) {
+                Text(autoOffNote)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if server.offAt != nil {
+                    Spacer()
+                    Button("Reset timer") { server.resetAutoOff() }
+                        .controlSize(.small)
+                }
             }
         }
-        if let offAt {
-            Text("Turns off at \(offAt.formatted(date: .omitted, time: .shortened)).")
-                .font(.caption).foregroundStyle(.secondary)
-        }
+    }
+
+    private var autoOffNote: String {
+        let rule = "Counted from turning shareparty on; a notification warns 2 minutes before. Internet access goes off with it and stays off."
+        guard let offAt = server.offAt else { return rule }
+        return "Turns off at \(offAt.formatted(date: .omitted, time: .shortened)). " + rule
     }
 }
 
@@ -192,13 +190,9 @@ private struct InternetSettings: View {
                 set: { newValue in
                     if newValue, !server.funnelConfirmed { confirming = true } else { server.setFunnelEnabled(newValue) }
                 }))
-            Text("Publishes shareparty at a public https://…ts.net address through Tailscale, for devices that can’t reach this Mac directly. Anyone who has the address reaches the login page; everything else needs the password. Turning it on starts the server; it is off whenever shareparty quits and back on at the next start unless its time has run out.")
+            Text("Publishes shareparty at a public https://…ts.net address through Tailscale, for devices that can’t reach this Mac directly. Anyone who has the address reaches the login page; everything else needs the password. Turning it on starts the server if needed; it follows the “Turn shareparty off” time above, is off whenever shareparty quits and back on at the next start unless that time has run out.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            AutoOffPicker(title: "Turn internet access off",
-                          minutes: server.funnelAutoOffMinutes,
-                          offAt: server.funnelOffAt,
-                          set: server.setFunnelAutoOff(minutes:))
             status
             if server.funnelEnabled, !server.contentEncryptionEnabled {
                 Label("Recommended with the internet path on: also turn on Content encryption below, so a proxy that inspects TLS (a corporate root certificate) sees only ciphertext.", systemImage: "lock.open")

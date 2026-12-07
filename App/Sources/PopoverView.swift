@@ -1,3 +1,4 @@
+import SharepartyCore
 import SwiftUI
 
 /// The popover content, in the Liquid Glass style (system materials, not custom colors). Scaffold:
@@ -62,6 +63,14 @@ struct PopoverView: View {
             Label("shareparty", systemImage: "square.and.arrow.up")
                 .font(.headline)
             Spacer()
+            if server.isRunning, server.offAt != nil {
+                Button {
+                    server.resetAutoOff()
+                } label: { Image(systemName: "arrow.clockwise") }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                    .help("Reset the timer: turn off \(AutoOff.label(minutes: server.autoOffMinutes).lowercased()) from now")
+            }
             if !server.needsSetup {
                 Toggle(isOn: Binding(get: { server.isRunning || server.state == .starting },
                                      set: { _ in server.toggle() })) {
@@ -77,13 +86,14 @@ struct PopoverView: View {
         switch server.state {
         case .stopped: "Off"
         case .starting: "Starting…"
-        case .running: server.serverOffAt.map { "On until \(clockTime($0))" } ?? "On"
+        case .running: server.offAt.map { "On until \(clockTime($0))" } ?? "On"
         case .failed: "Error"
         }
     }
 
     /// Quick switch for the internet path, offered once its exposure was confirmed in Settings. Works
-    /// while the server is off too: turning it on starts the server. Shows when it turns itself off.
+    /// while the server is off too: turning it on starts the server. It follows the single
+    /// automatic-off time shown in the header.
     private var funnelRow: some View {
         HStack(spacing: 8) {
             Image(systemName: "globe")
@@ -118,8 +128,8 @@ struct PopoverView: View {
         case .working:
             Text("Talking to Tailscale…").foregroundStyle(.secondary)
         case .on:
-            Text(server.funnelOffAt.map { "Public until \(clockTime($0))" } ?? "Public, no time limit")
-                .foregroundStyle(.secondary)
+            // The time is shareparty's single automatic-off time, shown once in the header.
+            Text("Public").foregroundStyle(.secondary)
         case .unavailable(let reason), .failed(let reason):
             Text(reason).foregroundStyle(.orange).help(reason)
         }
