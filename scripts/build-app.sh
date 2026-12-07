@@ -1,15 +1,20 @@
 #!/bin/zsh
 # Generate, build and sign build/shareparty.app.
 #
-#   scripts/build-app.sh                                       sign with "Apple Development"
-#   IDENTITY="Developer ID Application" scripts/build-app.sh   for distribution (secure timestamp)
+#   scripts/build-app.sh                                       sign with "Developer ID Application"
+#                                                              (secure timestamp), as released
+#   IDENTITY="Apple Development" scripts/build-app.sh          development certificate
 #   IDENTITY=- scripts/build-app.sh                            ad-hoc (local smoke test, no account)
 #
-# shareparty needs no provisioning profile: the app is non-sandboxed and uses the default login
-# keychain. It does carry two entitlements files — the app and the sandboxed Share Extension share an
-# App Group (group.me.raddatz.shareparty) — which are applied at signing time. The app and the
-# embedded extension are signed inside-out with the hardened runtime, which is enough for notarization
-# (App Groups work with a Developer ID signature; no profile needed).
+# Only a Developer ID build shares the released app's Keychain access (its designated requirement):
+# launching any other build makes macOS ask for the login password once per Keychain item. The
+# unsigned intermediate in build/products is removed after assembly, so Launch Services never picks
+# it as "shareparty".
+#
+# A Developer ID build embeds a Developer ID provisioning profile in the app and in the Share
+# Extension (profiles/ locally, the release secrets in CI): they authorize the keychain access group
+# (data-protection keychain, no password prompts) and the shared App Group (group.me.raddatz.shareparty).
+# The app and the embedded extension are signed inside-out with the hardened runtime.
 #
 # VERSION (default: git describe) sets the bundle's version keys. The result is build/shareparty.app.
 set -euo pipefail
@@ -18,7 +23,8 @@ REPO="${0:A:h:h}"
 OUT="$REPO/build/shareparty.app"
 PRODUCTS="$REPO/build/products"
 BUNDLE_ID="me.raddatz.shareparty"
-IDENTITY="${IDENTITY:-Apple Development}"
+IDENTITY="${IDENTITY:-Developer ID Application}"
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 VERSION="${VERSION:-$(git -C "$REPO" describe --tags --always --dirty 2>/dev/null || echo dev)}"
 SHORT="$(print -r -- "${VERSION#v}" | grep -oE '^[0-9]+(\.[0-9]+){0,2}' || echo 0.0.0)"
 BUILDNUM="$(git -C "$REPO" rev-list --count HEAD 2>/dev/null || echo 1)"
@@ -43,6 +49,10 @@ say "assemble $OUT"
 /bin/rm -rf "${OUT:?}"
 mkdir -p "$REPO/build"
 /bin/cp -Rf "$PRODUCTS/shareparty.app" "$OUT"
+# Drop the unsigned intermediate: Launch Services would otherwise register it and may launch it
+# instead of the installed app, and its signature never matches the Keychain items.
+"$LSREGISTER" -u "$PRODUCTS/shareparty.app" 2>/dev/null || true
+/bin/rm -rf "${PRODUCTS:?}/shareparty.app" "${PRODUCTS:?}/shareparty.app.dSYM"
 
 # Stamp the version the release is cut for (project.yml carries only a placeholder).
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $SHORT" "$OUT/Contents/Info.plist"
@@ -54,6 +64,24 @@ TS=--timestamp=none
 
 APP_ENTITLEMENTS="$REPO/App/shareparty.entitlements"
 EXT_ENTITLEMENTS="$REPO/ShareExtension/ShareExtension.entitlements"
+
+# Developer ID builds embed the provisioning profiles (APP_PROFILE / EXT_PROFILE, default profiles/,
+# from the release secrets in CI) and sign with the entitlements they authorize: the keychain access
+# group for the data-protection keychain and the App Group. Other identities have no profile and get
+# the plain entitlements; the app then falls back to the login keychain.
+if [[ "$IDENTITY" == Developer\ ID* ]]; then
+  APP_PROFILE="${APP_PROFILE:-$REPO/profiles/shareparty.provisionprofile}"
+  EXT_PROFILE="${EXT_PROFILE:-$REPO/profiles/ShareExtension.provisionprofile}"
+  for profile in "$APP_PROFILE" "$EXT_PROFILE"; do
+    [[ -f "$profile" ]] || { say "missing provisioning profile $profile (docs/RELEASE.md)"; exit 1; }
+  done
+  /bin/cp -f "$APP_PROFILE" "$OUT/Contents/embedded.provisionprofile"
+  for appex in "$OUT"/Contents/PlugIns/*.appex(N); do
+    /bin/cp -f "$EXT_PROFILE" "$appex/Contents/embedded.provisionprofile"
+  done
+  APP_ENTITLEMENTS="$REPO/App/shareparty-developer-id.entitlements"
+  EXT_ENTITLEMENTS="$REPO/ShareExtension/ShareExtension-developer-id.entitlements"
+fi
 
 say "sign with \"$IDENTITY\""
 # Sign inside-out, hardened runtime everywhere, no get-task-allow: embedded frameworks/dylibs first

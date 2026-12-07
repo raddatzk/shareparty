@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Developer ID builds only, with the extension's embedded provisioning profile: the entitlements
+	     of ShareExtension.entitlements plus the app identifier the profile authorizes. -->
+	<key>com.apple.application-identifier</key>
+	<string>MDQY93XVHF.me.raddatz.shareparty.ShareExtension</string>
+	<key>com.apple.developer.team-identifier</key>
+	<string>MDQY93XVHF</string>
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.files.user-selected.read-only</key>
+	<true/>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.me.raddatz.shareparty</string>
+	</array>
+</dict>
+</plist>

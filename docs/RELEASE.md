@@ -11,27 +11,29 @@ brew install --cask raddatzk/tap/shareparty
 
 The pipeline lives in [`scripts/`](../scripts), [`packaging/`](../packaging) and
 [`.github/workflows/release.yml`](../.github/workflows/release.yml). It is modelled on
-`../sshvault`, minus the provisioning profile that project needs: shareparty's app is
-non-sandboxed and uses the default login keychain, so **no provisioning profile** is
-required. The app does embed a sandboxed Share Extension, so two entitlements files are
-applied at signing (both targets share the App Group `group.me.raddatz.shareparty`); the
-app and the extension are signed inside-out with the hardened runtime, which notarizes
-without a profile (App Groups work with a Developer ID signature). The App Group must be
-registered once in the Developer portal (see below).
+`../sshvault`. Like sshvault, a Developer ID build embeds **Developer ID provisioning
+profiles** — one for the app, one for the sandboxed Share Extension. They authorize the
+app's keychain access group, so its secrets live in the data-protection keychain and no
+build ever triggers a login-password prompt (CONCEPT.md "Secrets and the Keychain"), and
+the App Group `group.me.raddatz.shareparty` both targets share. The app and the extension
+are signed inside-out with the hardened runtime. Locally the profiles live in the
+git-ignored `profiles/` folder, in CI they come from the release secrets.
 
 ## Scripts
 
 | Script | What it does |
 | --- | --- |
-| [`scripts/build-app.sh`](../scripts/build-app.sh) | xcodegen generate → `xcodebuild` Release (arm64) → assemble `build/shareparty.app` → stamp version → codesign. `IDENTITY` picks the identity: `Apple Development` (default), `Developer ID Application` (distribution, adds a secure `--timestamp`), or `-` (ad-hoc, local smoke test). |
+| [`scripts/build-app.sh`](../scripts/build-app.sh) | xcodegen generate → `xcodebuild` Release (arm64) → assemble `build/shareparty.app` → stamp version → codesign. `IDENTITY` picks the identity: `Developer ID Application` (default, as released, adds a secure `--timestamp`), `Apple Development`, or `-` (ad-hoc, local smoke test). With Developer ID it embeds `APP_PROFILE` / `EXT_PROFILE` (default `profiles/shareparty.provisionprofile` and `profiles/ShareExtension.provisionprofile`) and signs with the `*-developer-id.entitlements`; it stops if a profile is missing. Removes its unsigned intermediate in `build/products` afterwards. |
 | [`scripts/release-app.sh`](../scripts/release-app.sh) | For a tag: build with Developer ID, notarize (`notarytool --wait`), staple, zip to `build/shareparty-VERSION.zip`, render the cask and commit it to the tap checkout. `--dry-run` skips the tag checks and uses the current checkout. |
-| [`scripts/ci-signing.sh`](../scripts/ci-signing.sh) | CI only: imports the Developer ID identity and the notary API key into a temporary keychain (`setup`), and removes them again (`cleanup`). Refuses to run outside a CI runner. |
+| [`scripts/ci-signing.sh`](../scripts/ci-signing.sh) | CI only: imports the Developer ID identity and the notary API key into a temporary keychain and decodes the two provisioning profiles (`setup`), and removes them again (`cleanup`). Refuses to run outside a CI runner. |
 
 Local ad-hoc smoke test (no Apple account, no network):
 
 ```bash
 IDENTITY=- scripts/build-app.sh
 ```
+
+Only a Developer ID build with the profiles (the default, and `make build` once `profiles/` is filled) uses the data-protection keychain. An ad-hoc or Apple Development build has no profile, so it falls back to the login keychain, where macOS asks for the login password once per shareparty item and again after every rebuild — don't leave such builds lying around where Launch Services can find them as "shareparty".
 
 ## One-time setup
 
@@ -44,10 +46,17 @@ IDENTITY=- scripts/build-app.sh
   Connect API) with the *Developer* role. Download the `AuthKey_XXXXXXXXXX.p8` **once** —
   it cannot be downloaded again. Note the **Key ID** and the **Issuer ID**.
 - Register the **App Group** `group.me.raddatz.shareparty` (Certificates, Identifiers &
-  Profiles → Identifiers → App Groups). The app and the Share Extension share it to hand
-  over files; without it the Share Extension's drop-off folder never appears and the
-  feature is a no-op (the app still runs). No provisioning profile is needed — the entitlement
-  is applied directly at signing.
+  Profiles → Identifiers → App Groups, description e.g. `shareparty App Group`). The app
+  and the Share Extension share it to hand over files.
+- Register the explicit **App IDs** `me.raddatz.shareparty` and
+  `me.raddatz.shareparty.ShareExtension` (descriptions without special characters, e.g.
+  `shareparty` / `shareparty Share Extension`), each with the **App Groups** capability
+  set to `group.me.raddatz.shareparty`.
+- Create a **Developer ID** provisioning profile for each App ID (Profiles → Distribution
+  → Developer ID → Developer ID Application, your Developer ID certificate) and download
+  them into `profiles/` as `shareparty.provisionprofile` and
+  `ShareExtension.provisionprofile` (the folder is git-ignored). They expire with the
+  certificate; renew all of them together.
 
 ### 2. The Homebrew tap
 
@@ -88,6 +97,8 @@ environment's deployment branches/tags to `v*` tags (and `main` for dry runs).
 | `NOTARY_API_KEY_BASE64` | `base64 -i AuthKey_XXXXXXXXXX.p8 \| pbcopy`. |
 | `NOTARY_API_KEY_ID` | The API key's Key ID. |
 | `NOTARY_API_ISSUER_ID` | The API key's Issuer ID. |
+| `APP_PROFILE_BASE64` | `base64 -i profiles/shareparty.provisionprofile \| pbcopy` (the app's Developer ID profile). |
+| `EXT_PROFILE_BASE64` | `base64 -i profiles/ShareExtension.provisionprofile \| pbcopy` (the Share Extension's). |
 | `TAP_TOKEN` | A fine-grained PAT with **Contents: read and write** on `raddatzk/homebrew-tap`, so CI can push the cask. |
 
 None of these ever leave the job: `ci-signing.sh` puts them in a throwaway keychain with a

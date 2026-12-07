@@ -155,7 +155,7 @@ The browser talks to the server over HTTPS only — HTTP/2 via ALPN, falling bac
 shareparty ships as a cask through a personal Homebrew tap (`brew install --cask raddatzk/tap/shareparty`). Signed and notarized, the app runs without a Gatekeeper warning, even on a managed Mac. The pipeline is implemented (`scripts/`, `packaging/homebrew/`, `.github/workflows/release.yml`); operator setup and the required secrets are in [RELEASE.md](RELEASE.md).
 
 1. A `v*` tag triggers the `Release` workflow on a macOS runner that runs the tests and builds the app (arm64, Release).
-2. Signing with "Developer ID Application" and the Hardened Runtime, inside-out (the embedded Share Extension first, then the app). No provisioning profile is needed; two entitlements files are applied at signing — an App Group (`group.me.raddatz.shareparty`) on the app, and that App Group plus the sandbox and user-selected-read on the extension (App Groups work with a Developer ID signature). The App Group must be registered once in the Developer portal. The certificate (as a `.p12`) and an App Store Connect API key are stored as GitHub Environment secrets.
+2. Signing with "Developer ID Application" and the Hardened Runtime, inside-out (the embedded Share Extension first, then the app). *Revised:* each embeds a Developer ID provisioning profile, which authorizes the keychain access group (see "Secrets and the Keychain") and the App Group `group.me.raddatz.shareparty`; the entitlements files add the app identifier and keychain access group to the App Group (app) and to the App Group, sandbox and user-selected-read (extension). The certificate (as a `.p12`), an App Store Connect API key and the two profiles are stored as GitHub Environment secrets.
 3. Notarization with `notarytool --wait`, then `stapler staple`.
 4. The stapled app is zipped (`shareparty-VERSION.zip`) and attached to the GitHub release as an asset.
 5. A final step renders the cask from `packaging/homebrew/shareparty-cask.rb.tmpl` (version, sha256, url) and pushes it to the tap. Running the workflow by hand is a dry run: it signs and notarizes but publishes nothing.
@@ -209,11 +209,15 @@ These are two different security goals:
 
 So pairing replaces the password login, not TLS. Without TLS, a pairing code would cross the network in plain text just like a password. Verifying the certificate through the pairing code (say, a fingerprint comparison) doesn't work in the browser, because web pages can't pin certificates.
 
+### Secrets and the Keychain
+
+The password hash, the CA and server keys and certificates, and the content key are generic-password items under the service `me.raddatz.shareparty`. *Revised (after v0.3.4):* they live in the **data-protection keychain**, in the access group `MDQY93XVHF.me.raddatz.shareparty`, granted by the Developer ID provisioning profiles embedded in the app and the Share Extension (a deliberate deviation from the earlier "no provisioning profile" decision). Access there follows the app's identity, not the code signature of one particular copy, so no build, path or update ever triggers a password prompt. Before, they were in the legacy login keychain, whose per-item ACL trusts specific signatures: every build macOS didn't recognize (an ad-hoc copy found by Launch Services, a rebuild) prompted for the login password once per item. `MigratingSecretStore` copies each secret over from the login keychain the first time it is read (the legacy copy stays, so an older version still finds it; deleting removes both). A build without the profile — ad-hoc or Apple Development — has no keychain entitlement and stays on the login keychain. The profiles also properly authorize the shared App Group.
+
 ### TLS with a local CA
 
 1. On first launch, the app creates its own local CA (P-256) and uses it to issue a server certificate. The SANs are `<hostname>.local` and the current LAN IPs.
 2. When the IP changes, only the server certificate is reissued. The CA stays.
-3. Private keys live in the Keychain.
+3. Private keys live in the Keychain (see "Secrets and the Keychain" below).
 4. Without an import, the browser shows a warning once, which you accept.
 5. To get rid of the warning, import the CA certificate on Windows into your own user store ("Trusted Root Certification Authorities"). This usually works without admin rights but can be blocked by group policy. Whether it is allowed on the HP laptop is still open and will be tested in the spike. Settings show the CA fingerprint for verification.
 
@@ -251,7 +255,7 @@ Three stages. v0.1 is already useful day to day: text and uploads from the Windo
 - [x] Share and copy text, in the browser and the popover
 - [x] Upload from the browser into the inbox folder, streamed, with progress
 - [x] Activity log with live updates (SSE) and withdraw
-- [x] Release pipeline: GitHub Actions builds, signs and notarizes, and updates the cask in the Homebrew tap — `scripts/` (`build-app.sh`, `release-app.sh`, `ci-signing.sh`), `packaging/homebrew/`, `.github/workflows/release.yml`; setup and secrets in [RELEASE.md](RELEASE.md). Simpler than sshvault: no provisioning profile and no entitlements (non-sandboxed, default keychain). Sanity-checked with a local ad-hoc build; a real signed/notarized run needs the Apple + tap secrets.
+- [x] Release pipeline: GitHub Actions builds, signs and notarizes, and updates the cask in the Homebrew tap — `scripts/` (`build-app.sh`, `release-app.sh`, `ci-signing.sh`), `packaging/homebrew/`, `.github/workflows/release.yml`; setup and secrets in [RELEASE.md](RELEASE.md). Since v0.3.5 with Developer ID provisioning profiles like sshvault (data-protection keychain, App Group). Sanity-checked with a local ad-hoc build; a real signed/notarized run needs the Apple + tap secrets.
 - [ ] **Done when:** the app is installed on the Mac via `brew install --cask`, and Edge on the HP laptop can send text and a 1 GB file to the Mac, both logged correctly
 
 ### v0.2 – Offer files from the Mac and Share Extension

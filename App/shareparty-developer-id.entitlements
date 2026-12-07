@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Developer ID builds only, together with the embedded provisioning profile that authorizes
+	     these restricted entitlements (a build without the profile would not launch). Adds the app
+	     identifier and the keychain access group for the data-protection keychain (CONCEPT.md
+	     "Secrets and the Keychain") to the App Group of shareparty.entitlements. -->
+	<key>com.apple.application-identifier</key>
+	<string>MDQY93XVHF.me.raddatz.shareparty</string>
+	<key>com.apple.developer.team-identifier</key>
+	<string>MDQY93XVHF</string>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>MDQY93XVHF.me.raddatz.shareparty</string>
+	</array>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.me.raddatz.shareparty</string>
+	</array>
+</dict>
+</plist>

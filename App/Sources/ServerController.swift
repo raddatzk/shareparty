@@ -112,8 +112,8 @@ final class ServerController {
     @ObservationIgnored private var hostNames: [String] = []
 
     init() {
-        self.credentials = Credentials(store: KeychainSecretStore())
-        self.contentKeys = ContentKeyStore(store: KeychainSecretStore())
+        self.credentials = Credentials(store: Self.secretStore())
+        self.contentKeys = ContentKeyStore(store: Self.secretStore())
         self.needsSetup = ((try? credentials.hasPassword()) ?? false) == false
         // In automatic mode the real port is only known once the server has bound (port 0 until then).
         self.port = Self.portMode == .fixed ? Self.fixedPort : 0
@@ -187,7 +187,7 @@ final class ServerController {
             let store = try Store(url: support.appending(path: "shareparty.sqlite"),
                                   macDeviceName: Host.localName)
             let interfaces = Host.ipv4Interfaces().filter { !$0.isTunnel }
-            let certStore = CertificateStore(store: KeychainSecretStore())
+            let certStore = CertificateStore(store: Self.secretStore())
             let ca = try certStore.loadOrCreateCA(commonName: "shareparty CA (\(Host.localName))")
             let dnsNames = ["\(Host.localName).local", "localhost"]
             let identity = try certStore.serverIdentity(
@@ -614,6 +614,20 @@ final class ServerController {
     func shutdown() {
         stop()
         TailscaleFunnel.locate()?.disableBlocking()
+    }
+
+    // MARK: - Secrets
+
+    /// The keychain access group the Developer ID provisioning profile grants (CONCEPT.md "Secrets and
+    /// the Keychain").
+    static let keychainAccessGroup = "MDQY93XVHF.me.raddatz.shareparty"
+
+    /// Where the password hash, CA, server certificate and content key live: the data-protection
+    /// keychain (no password prompts, whatever the build), with secrets moved over from the login
+    /// keychain on first read. A build without the provisioning profile stays on the login keychain.
+    static func secretStore() -> any SecretStore {
+        MigratingSecretStore(primary: KeychainSecretStore(backend: .dataProtection(accessGroup: keychainAccessGroup)),
+                             legacy: KeychainSecretStore(backend: .legacy))
     }
 
     // MARK: - Paths and resources

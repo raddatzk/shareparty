@@ -14,6 +14,11 @@ IDENTITY ?= Developer ID Application
 BUNDLE_ID := me.raddatz.shareparty
 APP_ENTITLEMENTS := App/shareparty.entitlements
 EXT_ENTITLEMENTS := ShareExtension/ShareExtension.entitlements
+# With the Developer ID identity and the provisioning profiles in profiles/ (docs/RELEASE.md), the
+# build also gets the keychain access group: secrets live in the data-protection keychain and no build
+# ever prompts. Without the profiles it falls back to the plain entitlements and the login keychain.
+APP_PROFILE ?= profiles/shareparty.provisionprofile
+EXT_PROFILE ?= profiles/ShareExtension.provisionprofile
 
 .PHONY: all generate build sign test test-package run clean
 
@@ -35,19 +40,34 @@ build: generate
 	@$(MAKE) --no-print-directory sign
 
 # Sign the built app inside-out (embedded frameworks, then the Share Extension with its own
-# entitlements, then the app with the App Group entitlement). Skipped when IDENTITY is empty.
+# entitlements, then the app). Developer ID with both profiles present embeds them and uses the
+# *-developer-id entitlements. Skipped when IDENTITY is empty.
 sign:
 	@if [ -z "$(IDENTITY)" ]; then echo "sign: IDENTITY empty — leaving the build unsigned"; exit 0; fi; \
 	app=$$(xcodebuild -project shareparty.xcodeproj -scheme $(SCHEME) -configuration $(CONFIG) \
 		-showBuildSettings 2>/dev/null | awk '/ BUILT_PRODUCTS_DIR /{d=$$3} / FULL_PRODUCT_NAME /{n=$$3} END{print d"/"n}'); \
-	echo "signing $$app with \"$(IDENTITY)\""; \
+	app_ent=$(APP_ENTITLEMENTS); ext_ent=$(EXT_ENTITLEMENTS); \
+	case "$(IDENTITY)" in "Developer ID"*) \
+		if [ -f "$(APP_PROFILE)" ] && [ -f "$(EXT_PROFILE)" ]; then \
+			app_ent=App/shareparty-developer-id.entitlements; \
+			ext_ent=ShareExtension/ShareExtension-developer-id.entitlements; \
+		else echo "sign: no provisioning profiles in profiles/ — login keychain fallback (docs/RELEASE.md)"; fi;; \
+	esac; \
+	echo "signing $$app with \"$(IDENTITY)\" ($$app_ent)"; \
+	rm -f "$$app/Contents/embedded.provisionprofile" "$$app"/Contents/PlugIns/*.appex/Contents/embedded.provisionprofile; \
+	if [ "$$app_ent" != "$(APP_ENTITLEMENTS)" ]; then \
+		/bin/cp -f "$(APP_PROFILE)" "$$app/Contents/embedded.provisionprofile"; \
+		for appex in "$$app"/Contents/PlugIns/*.appex; do \
+			[ -e "$$appex" ] && /bin/cp -f "$(EXT_PROFILE)" "$$appex/Contents/embedded.provisionprofile"; \
+		done; \
+	fi; \
 	for fw in "$$app"/Contents/Frameworks/*; do \
 		[ -e "$$fw" ] && codesign --force --sign "$(IDENTITY)" "$$fw" || true; \
 	done; \
 	for appex in "$$app"/Contents/PlugIns/*.appex; do \
-		[ -e "$$appex" ] && codesign --force --entitlements $(EXT_ENTITLEMENTS) --sign "$(IDENTITY)" "$$appex" || true; \
+		[ -e "$$appex" ] && codesign --force --entitlements "$$ext_ent" --sign "$(IDENTITY)" "$$appex" || true; \
 	done; \
-	codesign --force --entitlements $(APP_ENTITLEMENTS) --identifier $(BUNDLE_ID) --sign "$(IDENTITY)" "$$app"; \
+	codesign --force --entitlements "$$app_ent" --identifier $(BUNDLE_ID) --sign "$(IDENTITY)" "$$app"; \
 	codesign --verify --strict "$$app"; \
 	codesign -dvv "$$app" 2>&1 | grep -E '^(Identifier|TeamIdentifier|Authority=Developer ID|Authority=Apple Development|Signature)' || true
 

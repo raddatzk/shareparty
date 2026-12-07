@@ -12,9 +12,11 @@
 #   NOTARY_API_KEY_BASE64        base64 of the App Store Connect API key (AuthKey_….p8)
 #   NOTARY_API_KEY_ID            its key ID
 #   NOTARY_API_ISSUER_ID         the issuer ID (empty for an individual key)
-# and appends NOTARY_KEY, NOTARY_KEY_ID and NOTARY_ISSUER to $GITHUB_ENV for release-app.sh.
-# shareparty needs no provisioning profile (non-sandboxed, default keychain). The keychain password
-# is random and never leaves the job.
+#   APP_PROFILE_BASE64           base64 of the Developer ID provisioning profile for me.raddatz.shareparty
+#   EXT_PROFILE_BASE64           … and for me.raddatz.shareparty.ShareExtension
+# and appends NOTARY_KEY, NOTARY_KEY_ID, NOTARY_ISSUER, APP_PROFILE and EXT_PROFILE to $GITHUB_ENV for
+# release-app.sh / build-app.sh. The profiles authorize the app's keychain access group (the
+# data-protection keychain) and the App Group. The keychain password is random and never leaves the job.
 set -euo pipefail
 
 [[ -n "${CI:-}" && -n "${RUNNER_TEMP:-}" ]] || {
@@ -27,7 +29,8 @@ die() { echo "ci-signing: $*" >&2; exit 1; }
 
 setup() {
   local v
-  for v in DEVELOPER_ID_P12_BASE64 DEVELOPER_ID_P12_PASSWORD NOTARY_API_KEY_BASE64 NOTARY_API_KEY_ID; do
+  for v in DEVELOPER_ID_P12_BASE64 DEVELOPER_ID_P12_PASSWORD NOTARY_API_KEY_BASE64 NOTARY_API_KEY_ID \
+           APP_PROFILE_BASE64 EXT_PROFILE_BASE64; do
     [[ -n "${(P)v:-}" ]] || die "secret $v is not set"
   done
   /bin/rm -rf "${WORK:?}"
@@ -64,11 +67,20 @@ setup() {
     die "NOTARY_API_KEY_BASE64 is not an App Store Connect API key (.p8)"
   chmod 600 "$WORK/AuthKey.p8"
 
+  local name
+  for name in APP EXT; do
+    local var="${name}_PROFILE_BASE64" file="$WORK/${name:l}.provisionprofile"
+    print -rn -- "${(P)var}" | base64 -D > "$file"
+    security cms -D -i "$file" >/dev/null 2>&1 || die "$var is not a provisioning profile"
+  done
+
   if [[ -n "${GITHUB_ENV:-}" ]]; then
     {
       echo "NOTARY_KEY=$WORK/AuthKey.p8"
       echo "NOTARY_KEY_ID=$NOTARY_API_KEY_ID"
       echo "NOTARY_ISSUER=${NOTARY_API_ISSUER_ID:-}"
+      echo "APP_PROFILE=$WORK/app.provisionprofile"
+      echo "EXT_PROFILE=$WORK/ext.provisionprofile"
     } >> "$GITHUB_ENV"
   fi
   say "ready: $(security find-identity -v -p codesigning "$KEYCHAIN" | grep -o '"Developer ID Application[^"]*"' | head -1)"
@@ -83,5 +95,5 @@ cleanup() {
 case "${1:-}" in
   setup) setup ;;
   cleanup) cleanup ;;
-  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
