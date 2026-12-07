@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="100 100 824 824">
+<!-- Desktop display (back) -->
+<g transform="translate(40 -130) scale(1.05)">
+<rect x="170" y="420" width="340" height="240" rx="34" fill="#FFFFFF"/>
+<rect x="194" y="444" width="292" height="192" rx="16" fill="#FFC7A8"/>
+<rect x="318" y="658" width="44" height="46" fill="#FFFFFF"/>
+<rect x="262" y="698" width="156" height="26" rx="13" fill="#FFFFFF"/>
+</g>
+<!-- Laptop (front) -->
+<g transform="translate(-40 20)">
+<rect x="546" y="476" width="304" height="208" rx="28" fill="#FFFFFF"/>
+<rect x="568" y="498" width="260" height="164" rx="12" fill="#FFC7A8"/>
+<path d="M512 692 H884 Q896 692 891 703 L880 726 Q875 736 862 736 H534 Q521 736 516 726 L505 703 Q500 692 512 692 Z" fill="#FFFFFF"/>
+</g>
+</svg>

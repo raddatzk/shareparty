@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="100 100 824 824">
+<path d="M660 290 q30 -40 60 -10 t60 -10" fill="none" stroke="#FFE14D" stroke-width="16" stroke-linecap="round"/>
+<path d="M250 250 q20 -36 56 -18 t50 -26" fill="none" stroke="#7CF5FF" stroke-width="14" stroke-linecap="round"/>
+<path d="M180 800 q34 -10 44 22 t46 18" fill="none" stroke="#B9FF6B" stroke-width="14" stroke-linecap="round"/>
+<rect x="-12" y="-28" width="24" height="56" rx="8" fill="#FFE14D" transform="translate(690 210) rotate(30)"/>
+<rect x="-9" y="-20" width="18" height="40" rx="6" fill="#8F6BFF" transform="translate(720 430) rotate(-60)"/>
+<rect x="-9" y="-20" width="18" height="40" rx="6" fill="#FFE14D" transform="translate(470 190) rotate(-45)"/>
+<rect x="-9" y="-20" width="18" height="40" rx="6" fill="#FFFFFF" transform="translate(180 330) rotate(25)"/>
+<rect x="-9" y="-20" width="18" height="40" rx="6" fill="#8F6BFF" transform="translate(560 170) rotate(80)"/>
+<rect x="-9" y="-20" width="18" height="40" rx="6" fill="#7CF5FF" transform="translate(400 780) rotate(50)"/>
+<rect x="-9" y="-20" width="18" height="40" rx="6" fill="#FFE14D" transform="translate(860 820) rotate(-30)"/>
+<rect x="-8" y="-18" width="16" height="36" rx="6" fill="#FFFFFF" transform="translate(300 860) rotate(-70)"/>
+<circle cx="780" cy="470" r="12" fill="#FFFFFF" opacity="0.9"/>
+<circle cx="390" cy="230" r="13" fill="#FFFFFF" opacity="0.85"/>
+<circle cx="160" cy="420" r="11" fill="#FFE14D"/>
+<circle cx="240" cy="740" r="13" fill="#FFFFFF" opacity="0.9"/>
+<circle cx="470" cy="850" r="12" fill="#B9FF6B"/>
+<circle cx="700" cy="860" r="11" fill="#FFFFFF" opacity="0.85"/>
+<circle cx="880" cy="560" r="10" fill="#7CF5FF"/>
+</svg>

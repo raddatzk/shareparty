@@ -37,6 +37,8 @@ targets:
       - path: App/Resources/Web
         type: folder
         buildPhase: resources
+      # The app icon, an Icon Composer file (Liquid Glass layers as SVG).
+      - path: App/Resources/shareparty.icon
     dependencies:
       - package: Shareparty
         product: SharepartyCore
@@ -51,6 +53,9 @@ targets:
         PRODUCT_NAME: shareparty
         # Non-sandboxed; the entitlements file carries only the shared App Group.
         CODE_SIGN_ENTITLEMENTS: App/shareparty.entitlements
+        # The icon is `shareparty.icon` (Icon Composer); with the default "AppIcon" the compiler
+        # builds it but Info.plist never names it, and Finder shows a blank icon.
+        ASSETCATALOG_COMPILER_APPICON_NAME: shareparty
     info:
       path: App/Info.plist
       properties:

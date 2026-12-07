@@ -68,7 +68,10 @@ final class ShareViewController: NSViewController {
         // Fall back to a file representation for providers that expose data, not a URL.
         if provider.hasItemConformingToTypeIdentifier(UTType.data.identifier) {
             return await withCheckedContinuation { continuation in
-                _ = provider.loadFileRepresentation(forTypeIdentifier: UTType.data.identifier) { url, _ in
+                // @Sendable: the handler runs on a background queue. Without it the closure would be
+                // main-actor isolated (it is written in this main-actor controller), and Swift 6's
+                // runtime check traps when it runs elsewhere.
+                _ = provider.loadFileRepresentation(forTypeIdentifier: UTType.data.identifier) { @Sendable url, _ in
                     // The URL is only valid inside this closure: copy it out synchronously.
                     guard let url else { return continuation.resume(returning: nil) }
                     let copy = FileManager.default.temporaryDirectory

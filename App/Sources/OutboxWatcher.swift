@@ -32,14 +32,25 @@ final class OutboxWatcher {
 
         fileDescriptor = open(outbox.path, O_EVTONLY)
         guard fileDescriptor >= 0 else { return }
-        let source = DispatchSource.makeFileSystemObjectSource(
-            fileDescriptor: fileDescriptor, eventMask: [.write, .rename], queue: .global())
-        source.setEventHandler { [weak self] in
+        let source = Self.makeSource(fileDescriptor: fileDescriptor) { [weak self] in
             Task { @MainActor in self?.scan() }
         }
-        source.setCancelHandler { [fd = fileDescriptor] in close(fd) }
         source.resume()
         self.source = source
+    }
+
+    /// Builds the dispatch source outside the main actor. Its handlers run on a global queue; closures
+    /// written inside this @MainActor class would be main-actor isolated, and Swift 6's runtime check
+    /// then traps when dispatch calls them there — which quit the app on every server stop (the cancel
+    /// handler) and would on every outbox change (the event handler).
+    private nonisolated static func makeSource(fileDescriptor fd: Int32,
+                                               onChange: @escaping @Sendable () -> Void)
+        -> DispatchSourceFileSystemObject {
+        let source = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: fd, eventMask: [.write, .rename], queue: .global())
+        source.setEventHandler(handler: onChange)
+        source.setCancelHandler { close(fd) }
+        return source
     }
 
     func stop() {

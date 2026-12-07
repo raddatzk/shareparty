@@ -28,6 +28,7 @@ The server port defaults to `8443` (CONCEPT.md "Port"). If it is already in use 
   - Tests (`swift test`) cover both without the app target.
 - `App/Sources/` – AppKit/SwiftUI app: `main.swift` (accessory app), `AppDelegate`, `StatusItemController` (NSStatusItem + NSPopover), `PopoverView` (SwiftUI), `ServerController` (`@Observable`, owns the in-process server and store). Calls the core services directly, never over HTTP.
 - `App/Resources/Web/` – the web UI (HTML, CSS, vanilla JS, no build step), copied into the bundle as a `Web/` folder and served from there.
+- `App/Resources/shareparty.icon` – the app icon, an Icon Composer file: `icon.json` plus SVG layers (background, devices, arrows, confetti) drawn on the old 824-pt tile and mapped full-bleed via their viewBox. `ASSETCATALOG_COMPILER_APPICON_NAME: shareparty` in `project.yml` makes Info.plist name it. No SF Symbols in it (their license forbids app icons).
 - `Makefile` – `make test` (package), `make build` (xcodegen + xcodebuild, signing off), `make run` (launch the app).
 
 ## Conventions
