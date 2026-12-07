@@ -16,7 +16,7 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 14) {
             header
 
-            if !server.needsSetup, server.funnelConfirmed {
+            if !server.needsSetup, server.funnelConfirmed, server.isRunning || server.state == .starting {
                 funnelRow
             }
 
@@ -91,9 +91,9 @@ struct PopoverView: View {
         }
     }
 
-    /// Quick switch for the internet path, offered once its exposure was confirmed in Settings. Works
-    /// while the server is off too: turning it on starts the server. It follows the single
-    /// automatic-off time shown in the header.
+    /// Quick switch for the internet path, offered once its exposure was confirmed in Settings and
+    /// only while the server is on (the switch speaks for itself, so "off" gets no detail line). It
+    /// follows the single automatic-off time shown in the header.
     private var funnelRow: some View {
         HStack(spacing: 8) {
             Image(systemName: "globe")
@@ -101,7 +101,9 @@ struct PopoverView: View {
                 .frame(width: 16)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Internet access").font(.caption)
-                funnelDetail.font(.caption2).lineLimit(2)
+                if server.funnelState != .off {
+                    funnelDetail.font(.caption2).lineLimit(2)
+                }
             }
             Spacer(minLength: 4)
             if let url = server.funnelURL {
@@ -122,7 +124,7 @@ struct PopoverView: View {
     @ViewBuilder private var funnelDetail: some View {
         switch server.funnelState {
         case .off:
-            Text("Off").foregroundStyle(.secondary)
+            EmptyView()
         case .waitingForServer:
             Text("Waiting for the server…").foregroundStyle(.secondary)
         case .working:
