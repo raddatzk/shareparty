@@ -135,6 +135,30 @@ final class ServerController {
         defaults.set(resumed.wanted, forKey: Keys.funnelEnabled)
         notifier.onKeepOn = { [weak self] in self?.resetAutoOff() }
         scheduleAutoOff()
+        // The store is opened right away, independent of the server, so the popover and activity
+        // window show (and can delete) what was shared while the server is off. If it can't be
+        // opened here, `start()` tries again and reports the error.
+        _ = try? openStore()
+    }
+
+    /// Opens the store once and keeps it for the app's lifetime (not tied to the server), together
+    /// with the task that keeps `recentItems` in step with every store change.
+    private func openStore() throws -> Store {
+        if let store { return store }
+        let support = try Self.applicationSupportDirectory()
+        let store = try Store(url: support.appending(path: "shareparty.sqlite"),
+                              macDeviceName: Host.localName)
+        self.store = store
+        // Keep the popover in step with every store change, including uploads, copies and
+        // deletes made from a browser — otherwise remote activity never shows in the menu bar.
+        changesTask = Task { [weak self] in
+            let changes = await store.changes()
+            await self?.refresh()
+            for await _ in changes {
+                await self?.refresh()
+            }
+        }
+        return store
     }
 
     private enum Keys {
@@ -183,9 +207,7 @@ final class ServerController {
         guard task == nil, !needsSetup else { return }
         state = .starting
         do {
-            let support = try Self.applicationSupportDirectory()
-            let store = try Store(url: support.appending(path: "shareparty.sqlite"),
-                                  macDeviceName: Host.localName)
+            let store = try openStore()
             let interfaces = Host.ipv4Interfaces().filter { !$0.isTunnel }
             let certStore = CertificateStore(store: Self.secretStore())
             let ca = try certStore.loadOrCreateCA(commonName: "shareparty CA (\(Host.localName))")
@@ -209,7 +231,6 @@ final class ServerController {
                                      encryption: Self.loadEncryption(contentKeys))
             )
 
-            self.store = store
             self.hostNames = ["\(Host.localName).local"] + interfaces.map(\.address)
             self.fingerprint = try ca.fingerprint
             recomputeAddresses()
@@ -242,16 +263,6 @@ final class ServerController {
                 self?.task = nil
                 if self?.state == .running { self?.state = .stopped }
             }
-
-            // Keep the popover in step with every store change, including uploads, copies and
-            // deletes made from a browser — otherwise remote activity never shows in the menu bar.
-            changesTask = Task { [weak self] in
-                let changes = await store.changes()
-                await self?.refresh()
-                for await _ in changes {
-                    await self?.refresh()
-                }
-            }
         } catch {
             state = .failed(String(describing: error))
         }
@@ -270,11 +281,9 @@ final class ServerController {
         if funnelState != .off { syncFunnel(serverPort: nil) }
         outboxWatcher?.stop()
         outboxWatcher = nil
-        changesTask?.cancel()
-        changesTask = nil
         task?.cancel()
         task = nil
-        store = nil
+        // The store and its change feed stay open: the shares remain visible while the server is off.
         state = .stopped
     }
 

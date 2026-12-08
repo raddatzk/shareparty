@@ -36,9 +36,13 @@ struct PopoverView: View {
 
             if server.needsSetup {
                 SetupCard(server: server)
-            } else if server.isRunning {
-                connectionBar
-                shareSection
+            } else {
+                // Address and sharing only make sense with the server up; what was already shared
+                // stays visible (copy, reveal, drag out, delete) while it is off.
+                if server.isRunning {
+                    connectionBar
+                    shareSection
+                }
                 inboxSection
             }
 

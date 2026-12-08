@@ -63,7 +63,7 @@ On the Mac, shareparty lives only in the menu bar. Other devices see a single we
 Clicking the icon opens an `NSPopover` with SwiftUI content in the Liquid Glass style (`glassEffect`, `GlassEffectContainer`, system materials instead of custom colors).
 
 - **Header:** Server address (`https://<name>.local:<port>`) with a copy button and QR code, server on/off toggle.
-- **Inbox:** New uploads at the top, draggable out of the popover, plus "Reveal in Finder" and "Open".
+- **Inbox:** New uploads at the top, draggable out of the popover, plus "Reveal in Finder" and "Open". It stays visible while the server is off (the store is opened at launch, independent of the server), so what was already shared can still be copied, revealed, dragged out or deleted; the address and the share field only show while the server runs.
 - **Text:** A field to share text, a "Share clipboard" button.
 - **Activity log:** Compact list; a Delete button per entry.
 - **Settings:** Separate window with port, inbox folder, password, certificate, launch at login (`SMAppService`).
