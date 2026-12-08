@@ -67,6 +67,7 @@ Clicking the icon opens an `NSPopover` with SwiftUI content in the Liquid Glass 
 - **Text:** A field to share text, a "Share clipboard" button.
 - **Activity log:** Compact list; a Delete button per entry.
 - **Settings:** Separate window with port, inbox folder, password, certificate, launch at login (`SMAppService`).
+- **Footer:** "shareparty" with the running version (`v0.3.8`), linking to its GitHub release (`AppVersion`; a dev build shows "dev" and links to the release list), then Settings… and Quit.
 
 ### Sharing from other apps
 

@@ -44,7 +44,13 @@ struct PopoverView: View {
 
             Divider()
             HStack(spacing: 14) {
-                Text("shareparty").font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    Text("shareparty")
+                    Link(AppVersion.label, destination: AppVersion.releaseURL)
+                        .help("Open the release on GitHub")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
                 Spacer()
                 Button("Settings…") { openSettings() }
                     .buttonStyle(.borderless)
