@@ -80,6 +80,7 @@ A single page, optimized for Edge and Chrome on Windows:
 - At the top, a drop zone for files and a text field with a "Share" button.
 - Below it, the activity log as a feed, newest first, updated live.
 - A download button per file, a copy button per text, "Delete" per entry.
+- **Links in shared text** are clickable, in the web UI (new tab, `rel="noopener noreferrer"`) and in the popover/activity window (default browser). Deliberately narrow so nothing surprising turns into a link: only `http://`, `https://` and `www.` (opened as `https://`), never bare domains, mail addresses or other schemes (`javascript:`, `file:`); trailing sentence punctuation and unbalanced closing brackets are left out. The same rules live twice: `LinkDetector` (SharepartyCore, tested) and `appendLinkified` in `app.js`. A withdrawn text stays plain.
 - On first login the browser picks a device name, which then appears in the log.
 - The look follows Liquid Glass (`backdrop-filter`, rounded surfaces) and the system's light/dark mode.
 
@@ -234,7 +235,7 @@ The password hash, the CA and server keys and certificates, and the content key 
 
 - Strict CSP (`default-src 'self'`, no inline script), `X-Content-Type-Options: nosniff`.
 - Downloads always use `Content-Disposition: attachment`, so uploaded HTML never runs in the browser.
-- Text is rendered only via `textContent`, never as HTML.
+- Text is rendered only via `textContent`, never as HTML. Links in it become `<a>` elements built with `textContent` and an `href` set only for a parsed `http(s)` URL.
 - Upload file names are sanitized. Downloads go only through the share ID, never through a path.
 - The server listens only on LAN interfaces, not on VPN tunnels (configurable). The maximum upload size is configurable.
 - Passwords, session IDs and cookies never end up in the log.
@@ -275,6 +276,7 @@ Three stages. v0.1 is already useful day to day: text and uploads from the Windo
 - [x] Opt-in internet path via Tailscale Funnel (Settings toggle, persisted, off on quit; real client IP behind the proxy; rate-limit cap 5 min) — see "Reachability and the internet path"
 - [x] Internet-access switch in the popover (once confirmed in Settings) and one automatic-off clock for the whole app (default 1 h; takes the internet path down with the server; reset button, warning notification 2 min before) — see "Automatic off"
 - [x] Opt-in content encryption for the internet path (AES-256-GCM payloads, password-wrapped content key, Service-Worker streaming download, streaming upload over HTTP/2) — see "Content encryption". Settings toggle turns it on; off by default
+- [x] Clickable links in shared text (web UI, popover, activity window) — see "Web UI"
 - [ ] Setup reachability check (content-free test from the other device), suggesting the funnel when the LAN is unreachable — see "Setup and reachability"
 
 ## Open questions & risks

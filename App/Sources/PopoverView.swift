@@ -258,7 +258,8 @@ struct InboxRow: View {
     @ViewBuilder private var label: some View {
         switch item.content {
         case .text(let text):
-            Text(text)
+            // Links are clickable (http, https, www.); they open in the default browser.
+            Text(Self.linked(text, active: !item.revoked))
                 .font(.caption)
                 .lineLimit(2)
                 .strikethrough(item.revoked)
@@ -308,6 +309,21 @@ struct InboxRow: View {
         } label: { Image(systemName: "trash") }
             .buttonStyle(.borderless)
             .help("Delete")
+    }
+
+    /// The text with its web links (LinkDetector) as tappable, underlined links. A withdrawn
+    /// share keeps plain text.
+    static func linked(_ text: String, active: Bool) -> AttributedString {
+        var result = AttributedString(text)
+        guard active else { return result }
+        for link in LinkDetector.links(in: text) {
+            guard let lower = AttributedString.Index(link.range.lowerBound, within: result),
+                  let upper = AttributedString.Index(link.range.upperBound, within: result)
+            else { continue }
+            result[lower..<upper].link = link.url
+            result[lower..<upper].underlineStyle = .single
+        }
+        return result
     }
 
     private func byteCount(_ bytes: Int64) -> String {

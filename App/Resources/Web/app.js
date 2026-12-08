@@ -134,12 +134,56 @@ function formatSize(bytes) {
   return ` · ${i === 0 ? n : n.toFixed(1)} ${units[i]}`;
 }
 
+// Web links in shared text (CONCEPT.md "Links in shared text"): only http://, https:// and www.,
+// the same rules as LinkDetector in the app. Trailing sentence punctuation and closing brackets
+// without an opening partner in the link are left out.
+const LINK_PATTERN = /(?:https?:\/\/|www\.)[^\s<>"'`]+/gi;
+
+function trimLink(link) {
+  const pairs = { ')': '(', ']': '[', '}': '{' };
+  const count = (s, c) => s.split(c).length - 1;
+  while (link.length > 0) {
+    const last = link[link.length - 1];
+    if ('.,;:!?'.includes(last)) link = link.slice(0, -1);
+    else if (pairs[last] && count(link, last) > count(link, pairs[last])) link = link.slice(0, -1);
+    else break;
+  }
+  return link;
+}
+
+function linkHref(link) {
+  try {
+    const url = new URL(/^www\./i.test(link) ? `https://${link}` : link);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname ? url.href : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/// Appends `text` to `parent` as text nodes and <a> elements for its links. User content only ever
+/// goes through textContent/text nodes, and an href is set only for a parsed http(s) URL.
+function appendLinkified(parent, text) {
+  let at = 0;
+  for (const match of text.matchAll(LINK_PATTERN)) {
+    const link = trimLink(match[0]);
+    const href = link && linkHref(link);
+    if (!href) continue;
+    if (match.index > at) parent.append(text.slice(at, match.index));
+    parent.append(el('a', { href, target: '_blank', rel: 'noopener noreferrer', text: link }));
+    at = match.index + link.length;
+  }
+  if (at < text.length) parent.append(text.slice(at));
+}
+
 function itemView(s) {
   const when = new Date(s.createdAt).toLocaleString();
   const body = s.kind === 'text' ? (s.text ?? '') : (s.title ?? s.kind);
   const size = s.kind !== 'text' ? formatSize(s.size) : '';
+  const pre = el('pre');
+  if (s.kind === 'text' && !s.revokedAt) appendLinkified(pre, body);
+  else pre.textContent = body;
   const children = [
-    el('pre', { text: body }),
+    pre,
     el('span', { class: 'muted small', text: `${s.kind}${size} · ${when}${s.revokedAt ? ' · withdrawn' : ''}` }),
   ];
   // Copy/Download only while the share is active; Delete always (also clears older withdrawn entries).
