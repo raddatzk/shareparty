@@ -1,7 +1,8 @@
 # Releasing shareparty
 
 A release builds `shareparty.app` as a signed, notarized, stapled arm64 bundle,
-publishes it as a GitHub release asset (`shareparty-VERSION.zip`) together with
+publishes it as a GitHub release with a disk image (`shareparty-VERSION.dmg`, for
+downloading by hand), a zip (`shareparty-VERSION.zip`, for Sparkle and Homebrew) and
 Sparkle's update feed (`appcast.xml`), and updates the Homebrew cask in
 [raddatzk/homebrew-tap](https://github.com/raddatzk/homebrew-tap) so users get it with:
 
@@ -9,7 +10,8 @@ Sparkle's update feed (`appcast.xml`), and updates the Homebrew cask in
 brew install --cask raddatzk/tap/shareparty
 ```
 
-Installed copies update themselves with Sparkle 2 (CONCEPT.md "Updates with Sparkle"):
+People without Homebrew download the disk image from the release, open it and drag the
+app to Applications. Installed copies update themselves with Sparkle 2 (CONCEPT.md "Updates with Sparkle"):
 they read `https://github.com/raddatzk/shareparty/releases/latest/download/appcast.xml`
 once a day and install an update only if it is signed with shareparty's EdDSA key. The
 cask says `auto_updates true`, so `brew upgrade` leaves the app alone.
@@ -41,7 +43,10 @@ stays macOS 26 (`deploymentTarget` and `LSMinimumSystemVersion` in `project.yml`
 | --- | --- |
 | [`scripts/build-app.sh`](../scripts/build-app.sh) | xcodegen generate → `xcodebuild` Release (arm64) → assemble `build/shareparty.app` → stamp version → codesign. `IDENTITY` picks the identity: `Developer ID Application` (default, as released, adds a secure `--timestamp`), `Apple Development`, or `-` (ad-hoc, local smoke test). With Developer ID it embeds `APP_PROFILE` / `EXT_PROFILE` (default `profiles/shareparty.provisionprofile` and `profiles/ShareExtension.provisionprofile`) and signs with the `*-developer-id.entitlements`; it stops if a profile is missing. Clones the packages into `build/SourcePackages` (Sparkle's tools: `build/SourcePackages/artifacts/sparkle/Sparkle/bin`), stamps `SPARKLE_PUBLIC_KEY` (env, default `project.yml`) into `SUPublicEDKey`, and says whether the build updates itself. Removes its unsigned intermediate in `build/products` afterwards. |
 | [`scripts/sign-sparkle.sh`](../scripts/sign-sparkle.sh) | Re-signs the embedded `Sparkle.framework` inside-out (XPC services, `Autoupdate`, `Updater.app`, the framework) with our identity. Used by `build-app.sh` (hardened runtime, timestamp) and `make sign`. |
-| [`scripts/release-app.sh`](../scripts/release-app.sh) | For a tag: build with Developer ID (refuses without `SUPublicEDKey`), notarize (`notarytool --wait`), staple, zip to `build/shareparty-VERSION.zip`, write `build/appcast.xml` with Sparkle's `generate_appcast` (one item, signed with the EdDSA key from the keychain account `shareparty` or `SPARKLE_KEY_FILE`), render the cask and commit it to the tap checkout. `--dry-run` skips the tag checks and uses the current checkout. |
+| [`scripts/release-app.sh`](../scripts/release-app.sh) | For a tag: build with Developer ID (refuses without `SUPublicEDKey`), notarize (`notarytool --wait`), staple, zip to `build/shareparty-VERSION.zip`, package the stapled app as `build/shareparty-VERSION.dmg` (`scripts/release-dmg.sh`), write `build/appcast.xml` with Sparkle's `generate_appcast` (one item, signed with the EdDSA key from the keychain account `shareparty` or `SPARKLE_KEY_FILE`), render the cask and commit it to the tap checkout. `--dry-run` skips the tag checks and uses the current checkout. |
+| [`scripts/make-dmg.sh`](../scripts/make-dmg.sh) | The app next to a link to Applications in a compressed disk image (`hdiutil`, no Finder scripting, so it runs on CI), signed with the given identity. Used by `release-dmg.sh`. |
+| [`scripts/release-dmg.sh`](../scripts/release-dmg.sh) | The release's disk image: `make-dmg.sh` with Developer ID on the stapled app, then notarize, staple and check with Gatekeeper. Used by `release-app.sh` and `attach-dmg.sh`. |
+| [`scripts/attach-dmg.sh`](../scripts/attach-dmg.sh) | For a release that is already out: takes the app from its zip (nothing is rebuilt), makes the disk image with `release-dmg.sh` and uploads it to that release. Run by the **Disk image** workflow (Actions → Disk image → Run workflow, with the tag). |
 | [`scripts/ci-signing.sh`](../scripts/ci-signing.sh) | CI only: imports the Developer ID identity and the notary API key into a temporary keychain, decodes the two provisioning profiles and writes the Sparkle private key to a file (`setup`), and removes them again (`cleanup`). Refuses to run outside a CI runner. |
 
 Local ad-hoc smoke test (no Apple account, no network):
@@ -118,8 +123,8 @@ Then, on a clean checkout at the tag, with the tap cloned alongside:
 
 ```bash
 git checkout v0.1.0
-scripts/release-app.sh v0.1.0 ../homebrew-tap   # build, notarize, staple, zip, appcast, render+commit cask
-# the script prints the publish commands (gh release create … zip appcast.xml, git -C ../homebrew-tap push)
+scripts/release-app.sh v0.1.0 ../homebrew-tap   # build, notarize, staple, zip, disk image, appcast, render+commit cask
+# the script prints the publish commands (gh release create … dmg zip appcast.xml, git -C ../homebrew-tap push)
 ```
 
 `NOTARY_PROFILE=name` selects another keychain profile; `NOTARY_KEY` / `NOTARY_KEY_ID` /
@@ -169,7 +174,7 @@ random password and masks that password in the log, and `cleanup` runs with `if:
    ```
 
 3. The `Release` workflow runs on the `v*` tag: tests, Developer ID build, notarization,
-   staple, the appcast, a GitHub release with `shareparty-0.1.0.zip` and `appcast.xml`,
+   staple, the appcast, a GitHub release with `shareparty-0.1.0.dmg`, `shareparty-0.1.0.zip` and `appcast.xml`,
    and a cask commit pushed to the tap. Watch it under the repo's Actions tab.
 4. Verify: `brew update && brew install --cask raddatzk/tap/shareparty`; an older
    installed copy finds the update with the popover's update button or Settings → Updates →
@@ -179,5 +184,5 @@ random password and masks that password in the log, and `cleanup` runs with `if:
 
 Trigger the workflow by hand (Actions → Release → *Run workflow*) to exercise the whole
 path — tests, build, real signing, notarization and the appcast — **without** publishing:
-no GitHub release, no tap commit. The notarized zip and `appcast.xml` are kept as a
+no GitHub release, no tap commit. The notarized disk image, zip and `appcast.xml` are kept as a
 workflow artifact (`shareparty-app`, 7 days) so you can download and check them.
