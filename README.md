@@ -18,7 +18,7 @@ A menu bar app that turns your Mac into the hub for passing files and text to ot
 brew install --cask raddatzk/tap/shareparty
 ```
 
-Or download the zip from the [latest release](https://github.com/raddatzk/shareparty/releases/latest) and move `shareparty.app` to Applications. It is signed with Developer ID and notarized.
+Or download `shareparty-….dmg` from the [latest release](https://github.com/raddatzk/shareparty/releases/latest), open it and drag shareparty to Applications. It is signed with Developer ID and notarized.
 
 Requires macOS 26 or later on Apple silicon.
 
