@@ -14,9 +14,13 @@
 # A Developer ID build embeds a Developer ID provisioning profile in the app and in the Share
 # Extension (profiles/ locally, the release secrets in CI): they authorize the keychain access group
 # (data-protection keychain, no password prompts) and the shared App Group (group.me.raddatz.shareparty).
-# The app and the embedded extension are signed inside-out with the hardened runtime.
+# The app, the embedded extension and Sparkle are signed inside-out with the hardened runtime.
 #
-# VERSION (default: git describe) sets the bundle's version keys. The result is build/shareparty.app.
+# VERSION (default: git describe) sets CFBundleShortVersionString; CFBundleVersion is the commit
+# count, which is what Sparkle compares. SPARKLE_PUBLIC_KEY (default: the value in project.yml) is
+# stamped into SUPublicEDKey; a release refuses to build without it (scripts/release-app.sh). Packages
+# are cloned into build/SourcePackages, so Sparkle's tools sit at
+# build/SourcePackages/artifacts/sparkle/Sparkle/bin. The result is build/shareparty.app.
 set -euo pipefail
 
 REPO="${0:A:h:h}"
@@ -40,9 +44,11 @@ say "build shareparty $VERSION (arm64, Release)"
 /bin/rm -rf "${PRODUCTS:?}"
 xcodebuild -project shareparty.xcodeproj -scheme shareparty -configuration Release \
   -destination 'generic/platform=macOS' \
+  -clonedSourcePackagesDirPath "$REPO/build/SourcePackages" \
   ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
   CODE_SIGNING_ALLOWED=NO \
   CONFIGURATION_BUILD_DIR="$PRODUCTS" \
+  ${SPARKLE_PUBLIC_KEY:+SPARKLE_PUBLIC_KEY="$SPARKLE_PUBLIC_KEY"} \
   build >/dev/null
 
 say "assemble $OUT"
@@ -84,17 +90,22 @@ if [[ "$IDENTITY" == Developer\ ID* ]]; then
 fi
 
 say "sign with \"$IDENTITY\""
-# Sign inside-out, hardened runtime everywhere, no get-task-allow: embedded frameworks/dylibs first
-# (there usually are none — the Swift package links statically), then the embedded Share Extension
-# with its own entitlements, then the app bundle with its App Group entitlement.
+# Sign inside-out, hardened runtime everywhere, no get-task-allow: Sparkle's helpers and framework
+# first (scripts/sign-sparkle.sh; library validation refuses a framework signed by another team),
+# any other embedded framework (there is none today — the Swift package links statically), then the
+# embedded Share Extension with its own entitlements, then the app bundle with its App Group
+# entitlement.
+"$REPO/scripts/sign-sparkle.sh" "$OUT" "$IDENTITY" --options runtime "$TS"
 for item in "$OUT"/Contents/Frameworks/*(N); do
+  [[ "$item" == */Sparkle.framework ]] && continue
   codesign --force --options runtime "$TS" --sign "$IDENTITY" "$item"
 done
 for appex in "$OUT"/Contents/PlugIns/*.appex(N); do
   codesign --force --options runtime "$TS" --entitlements "$EXT_ENTITLEMENTS" --sign "$IDENTITY" "$appex"
 done
 codesign --force --options runtime "$TS" --entitlements "$APP_ENTITLEMENTS" --sign "$IDENTITY" "$OUT"
-codesign --verify --strict "$OUT"
+codesign --verify --strict --deep "$OUT"
 
-say "ok: $OUT ($SHORT build $BUILDNUM)"
+key=$(/usr/libexec/PlistBuddy -c "Print :SUPublicEDKey" "$OUT/Contents/Info.plist" 2>/dev/null || true)
+say "ok: $OUT ($SHORT build $BUILDNUM, updates ${key:+signed with key ${key[1,8]}…}${key:-off: no SUPublicEDKey})"
 codesign -dv "$OUT" 2>&1 | grep -E '^(Identifier|TeamIdentifier|Authority=Apple Development|Authority=Developer ID|Signature)' || true

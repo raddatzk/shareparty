@@ -43,7 +43,8 @@ final class StatusItemController {
         let hosting = NSHostingController(
             rootView: PopoverView(server: server,
                                   openSettings: { [weak self] in self?.openSettings() },
-                                  openActivity: { [weak self] in self?.openActivity() }))
+                                  openActivity: { [weak self] in self?.openActivity() },
+                                  checkForUpdates: { [weak self] in self?.checkForUpdates() }))
         // Report the SwiftUI content's size to the popover, so it sizes (and positions) itself to the
         // actual content. Without this the popover works from a stale size: a long inbox clipped its
         // top, a short one left it hanging well below the menu bar icon.
@@ -63,6 +64,12 @@ final class StatusItemController {
     private func openActivity() {
         popover.performClose(nil)
         activityWindow.show()
+    }
+
+    /// Closes the transient popover and lets Sparkle check; it shows the result in its own window.
+    private func checkForUpdates() {
+        popover.performClose(nil)
+        Updater.shared.checkForUpdates()
     }
 
     /// Opens the popover programmatically, e.g. on first launch so the setup card is visible.

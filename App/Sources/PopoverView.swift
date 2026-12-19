@@ -10,6 +10,9 @@ struct PopoverView: View {
     var openSettings: () -> Void = {}
     /// Opens the full activity window with every share (the popover only shows the latest few).
     var openActivity: () -> Void = {}
+    /// Closes the popover and lets Sparkle look for an update (its own window shows the result).
+    var checkForUpdates: () -> Void = {}
+    private let updater = Updater.shared
     @State private var draft = ""
 
     var body: some View {
@@ -52,6 +55,15 @@ struct PopoverView: View {
                     Text("shareparty")
                     Link(AppVersion.label, destination: AppVersion.releaseURL)
                         .help("Open the release on GitHub")
+                    // Only in builds that update themselves (a release with a Sparkle key).
+                    if updater.isAvailable {
+                        Button {
+                            checkForUpdates()
+                        } label: { Image(systemName: "arrow.down.circle") }
+                            .buttonStyle(.borderless)
+                            .disabled(!updater.canCheck)
+                            .help("Check for updates…")
+                    }
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)

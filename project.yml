@@ -14,6 +14,10 @@ options:
 packages:
   Shareparty:
     path: Packages/Shareparty
+  # Self-updates (CONCEPT.md "Distribution via Homebrew", "Updates with Sparkle").
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: "2.11.0"
 
 settings:
   base:
@@ -24,6 +28,9 @@ settings:
     # No App Sandbox: shareparty runs unsandboxed (CONCEPT.md "Non-goals"); only the Share
     # Extension (v0.2) will be sandboxed.
     ENABLE_APP_SANDBOX: NO
+    # The public half of shareparty's Sparkle signing key (keychain account "shareparty",
+    # docs/RELEASE.md "Sparkle key"). Updates must be signed with its private half.
+    SPARKLE_PUBLIC_KEY: "1q8U8LEkKN8o1QcCVPzTPhV+M2aZc09UyT+qjvRoHhw="
     MARKETING_VERSION: "0.0.1"
     CURRENT_PROJECT_VERSION: "1"
 
@@ -44,6 +51,8 @@ targets:
         product: SharepartyCore
       - package: Shareparty
         product: SharepartyServer
+      - package: Sparkle
+        product: Sparkle
       # Embed the Share Extension into Contents/PlugIns.
       - target: ShareExtension
         embed: true
@@ -70,6 +79,14 @@ targets:
         LSUIElement: true
         CFBundleDevelopmentRegion: en
         NSHumanReadableCopyright: "MIT License"
+        # Sparkle (CONCEPT.md "Updates with Sparkle"): the appcast of the latest GitHub release,
+        # checked once a day unless switched off in Settings. Updates must be signed with the EdDSA
+        # key whose public half is SUPublicEDKey; without a key the updater stays off.
+        SUFeedURL: "https://github.com/raddatzk/shareparty/releases/latest/download/appcast.xml"
+        SUPublicEDKey: "$(SPARKLE_PUBLIC_KEY)"
+        SUEnableAutomaticChecks: true
+        SUScheduledCheckInterval: 86400
+        SUVerifyUpdateBeforeExtraction: true
 
   # The sandboxed Share Extension (CONCEPT.md "Share Extension"). It copies shared files into the App
   # Group outbox; the running app imports them. Its bundle id is prefixed by the app's, as required.

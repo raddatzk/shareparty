@@ -2,15 +2,16 @@ import AppKit
 import SharepartyCore
 import SwiftUI
 
-/// The Settings window (CONCEPT.md "Settings"): launch at login, the server port and inbox folder,
-/// the CA fingerprint, and changing the login password. Opened from the popover; its own window so it
-/// survives the transient popover closing.
+/// The Settings window (CONCEPT.md "Settings"): launch at login, updates, the server port and inbox
+/// folder, the CA fingerprint, and changing the login password. Opened from the popover; its own
+/// window so it survives the transient popover closing.
 struct SettingsView: View {
     let server: ServerController
 
     var body: some View {
         Form {
             GeneralSettings(server: server, initialEnabled: LaunchAtLogin.isEnabled)
+            UpdateSettings()
             ConnectionSettings(server: server,
                                initialMode: server.portMode,
                                initialFixedPort: server.fixedPort)
@@ -73,6 +74,35 @@ private struct GeneralSettings: View {
         let rule = "Counted from turning shareparty on; a notification warns 2 minutes before. Internet access goes off with it and stays off."
         guard let offAt = server.offAt else { return rule }
         return "Turns off at \(offAt.formatted(date: .omitted, time: .shortened)). " + rule
+    }
+}
+
+/// Self-updates through Sparkle (CONCEPT.md "Updates with Sparkle"): the daily check and a manual
+/// one. Builds that can't update themselves (debug builds, no Sparkle key yet) say so.
+private struct UpdateSettings: View {
+    @Bindable private var updater = Updater.shared
+
+    var body: some View {
+        Section("Updates") {
+            Toggle("Check for updates every day", isOn: $updater.checksAutomatically)
+                .disabled(!updater.isAvailable)
+            LabeledContent("shareparty \(AppVersion.label)") {
+                Button("Check now") { updater.checkForUpdates() }
+                    .disabled(!updater.isAvailable || !updater.canCheck)
+            }
+            Text(LocalizedStringKey(note)) // Markdown, for the `brew upgrade` code span
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var note: String {
+        guard updater.isAvailable else {
+            return "This build doesn’t update itself: it is a development build."
+        }
+        let homebrew = "Installed with Homebrew? Updates come here too; `brew upgrade` leaves shareparty alone."
+        guard let last = updater.lastCheck else { return homebrew }
+        return "Last checked \(last.formatted(date: .abbreviated, time: .shortened)). " + homebrew
     }
 }
 
