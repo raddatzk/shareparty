@@ -39,9 +39,10 @@ build: generate
 		CODE_SIGNING_ALLOWED=NO build
 	@$(MAKE) --no-print-directory sign
 
-# Sign the built app inside-out (embedded frameworks, then the Share Extension with its own
-# entitlements, then the app). Developer ID with both profiles present embeds them and uses the
-# *-developer-id entitlements. Skipped when IDENTITY is empty.
+# Sign the built app inside-out (Sparkle's helpers and framework via scripts/sign-sparkle.sh, other
+# embedded frameworks, then the Share Extension with its own entitlements, then the app). Developer
+# ID with both profiles present embeds them and uses the *-developer-id entitlements. Skipped when
+# IDENTITY is empty.
 sign:
 	@if [ -z "$(IDENTITY)" ]; then echo "sign: IDENTITY empty — leaving the build unsigned"; exit 0; fi; \
 	app=$$(xcodebuild -project shareparty.xcodeproj -scheme $(SCHEME) -configuration $(CONFIG) \
@@ -61,7 +62,9 @@ sign:
 			[ -e "$$appex" ] && /bin/cp -f "$(EXT_PROFILE)" "$$appex/Contents/embedded.provisionprofile"; \
 		done; \
 	fi; \
+	scripts/sign-sparkle.sh "$$app" "$(IDENTITY)"; \
 	for fw in "$$app"/Contents/Frameworks/*; do \
+		case "$$fw" in */Sparkle.framework) continue;; esac; \
 		[ -e "$$fw" ] && codesign --force --sign "$(IDENTITY)" "$$fw" || true; \
 	done; \
 	for appex in "$$app"/Contents/PlugIns/*.appex; do \
@@ -73,7 +76,7 @@ sign:
 
 # Core and server tests, no app target needed.
 test test-package:
-	swift test --package-path $(PACKAGE)
+	swift test --only-use-versions-from-resolved-file --package-path $(PACKAGE)
 
 # Build and launch the app (opens the menu bar item). Quit any running instance first: `open` only
 # re-activates an already-running app, so without this a rebuild would never actually relaunch.

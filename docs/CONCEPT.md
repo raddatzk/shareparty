@@ -150,19 +150,24 @@ The browser talks to the server over HTTPS only — HTTP/2 via ALPN, falling bac
 | Certificates | swift-certificates and swift-crypto | X.509 and keys directly in Swift, no OpenSSL command line |
 | Database | SQLite via GRDB | Migrations and change observation for the UI |
 | Web UI | HTML, CSS and vanilla JS as a bundle resource | No build step, strict CSP without inline script |
+| Updates | Sparkle 2 (Swift Package, `from: 2.11.0`) | Self-updates for the direct download and the cask (`auto_updates true`); see "Updates with Sparkle" |
 | Storage locations | DB in `~/Library/Application Support/shareparty`, uploads in `~/Downloads/shareparty`, secrets in the Keychain | Inbox folder configurable in settings |
 
 ### Distribution via Homebrew
 
 shareparty ships as a cask through a personal Homebrew tap (`brew install --cask raddatzk/tap/shareparty`). Signed and notarized, the app runs without a Gatekeeper warning, even on a managed Mac. The pipeline is implemented (`scripts/`, `packaging/homebrew/`, `.github/workflows/release.yml`); operator setup and the required secrets are in [RELEASE.md](RELEASE.md).
 
-1. A `v*` tag triggers the `Release` workflow on a macOS runner that runs the tests and builds the app (arm64, Release).
-2. Signing with "Developer ID Application" and the Hardened Runtime, inside-out (the embedded Share Extension first, then the app). *Revised:* each embeds a Developer ID provisioning profile, which authorizes the keychain access group (see "Secrets and the Keychain") and the App Group `group.me.raddatz.shareparty`; the entitlements files add the app identifier and keychain access group to the App Group (app) and to the App Group, sandbox and user-selected-read (extension). The certificate (as a `.p12`), an App Store Connect API key and the two profiles are stored as GitHub Environment secrets.
+1. A `v*` tag triggers the `Release` workflow on a macOS runner that runs the tests and builds the app (arm64, Release). *Revised (19 Dec 2026):* the runner is GitHub's `xcode-27` image (macOS 27 on Apple silicon with Xcode 27, as used locally) instead of `macos-26`; there is no `macos-27` label. The deployment target stays macOS 26.
+2. Signing with "Developer ID Application" and the Hardened Runtime, inside-out (Sparkle's XPC services, `Autoupdate`, `Updater.app` and the framework first — library validation refuses a framework signed by another team —, then the embedded Share Extension, then the app). *Revised:* each embeds a Developer ID provisioning profile, which authorizes the keychain access group (see "Secrets and the Keychain") and the App Group `group.me.raddatz.shareparty`; the entitlements files add the app identifier and keychain access group to the App Group (app) and to the App Group, sandbox and user-selected-read (extension). The certificate (as a `.p12`), an App Store Connect API key and the two profiles are stored as GitHub Environment secrets.
 3. Notarization with `notarytool --wait`, then `stapler staple`.
-4. The stapled app is zipped (`shareparty-VERSION.zip`) and attached to the GitHub release as an asset.
+4. The stapled app is zipped (`shareparty-VERSION.zip`) and attached to the GitHub release as an asset, together with Sparkle's `appcast.xml` (written by `generate_appcast`, the zip signed with the EdDSA key).
 5. A final step renders the cask from `packaging/homebrew/shareparty-cask.rb.tmpl` (version, sha256, url) and pushes it to the tap. Running the workflow by hand is a dry run: it signs and notarizes but publishes nothing.
 
-Updates go through `brew upgrade`. A separate updater such as Sparkle isn't needed for now.
+### Updates with Sparkle
+
+*Revised (19 Dec 2026), replacing "updates go through `brew upgrade`, no Sparkle for now":* shareparty updates itself with **Sparkle 2**, like the sibling app tapboard. The feed is the appcast on the latest GitHub release (`SUFeedURL` = `https://github.com/raddatzk/shareparty/releases/latest/download/appcast.xml`), every update is signed with shareparty's own EdDSA key (private key in the login keychain under the account `shareparty` and as the release secret `SPARKLE_PRIVATE_KEY`; public key in Info.plist via `SPARKLE_PUBLIC_KEY` in `project.yml`), and Sparkle verifies it before extracting. The app checks once a day (switchable in Settings → Updates) and on request (the button next to the version in the popover footer, "Check now" in Settings). The cask says `auto_updates true`, so `brew upgrade` leaves the app alone and Homebrew installs update themselves too; the cask is still bumped on every release for new installs. Why: users on a managed Mac rarely run `brew upgrade`, and an updater of our own would have to solve replacing a running, signed bundle safely, which Sparkle already does. Sparkle runs outside a sandbox here (the app has none), so its XPC services aren't needed but are signed anyway. A Sparkle update replaces the bundle with one of the same identity, so the data-protection keychain items stay readable.
+
+*Built (19 Dec 2026):* `App/Sources/Updater.swift` wraps `SPUStandardUpdaterController`; it stays off in debug builds (Sparkle would replace the DerivedData build with the release) and while `SUPublicEDKey` is empty, and Settings says so. `scripts/sign-sparkle.sh` re-signs Sparkle inside-out (used by `build-app.sh` and `make sign`); `release-app.sh` refuses to release without `SUPublicEDKey` and writes `build/appcast.xml` after notarization; the workflow uploads it next to the zip. The key exists (keychain account `shareparty`, public half in project.yml).
 
 ## Data model & HTTP API
 
@@ -257,7 +262,7 @@ Three stages. v0.1 is already useful day to day: text and uploads from the Windo
 - [x] Share and copy text, in the browser and the popover
 - [x] Upload from the browser into the inbox folder, streamed, with progress
 - [x] Activity log with live updates (SSE) and withdraw
-- [x] Release pipeline: GitHub Actions builds, signs and notarizes, and updates the cask in the Homebrew tap — `scripts/` (`build-app.sh`, `release-app.sh`, `ci-signing.sh`), `packaging/homebrew/`, `.github/workflows/release.yml`; setup and secrets in [RELEASE.md](RELEASE.md). Since v0.3.5 with Developer ID provisioning profiles like sshvault (data-protection keychain, App Group). Sanity-checked with a local ad-hoc build; a real signed/notarized run needs the Apple + tap secrets.
+- [x] Release pipeline: GitHub Actions builds, signs and notarizes, and updates the cask in the Homebrew tap — `scripts/` (`build-app.sh`, `release-app.sh`, `ci-signing.sh`), `packaging/homebrew/`, `.github/workflows/release.yml`; setup and secrets in [RELEASE.md](RELEASE.md). Since v0.3.5 with Developer ID provisioning profiles like sshvault (data-protection keychain, App Group). Since 19 Dec 2026 on the `xcode-27` runner and with Sparkle 2 self-updates (appcast on the release; see "Updates with Sparkle") — the Sparkle key is still to create. Sanity-checked with a local ad-hoc build; a real signed/notarized run needs the Apple + tap secrets.
 - [ ] **Done when:** the app is installed on the Mac via `brew install --cask`, and Edge on the HP laptop can send text and a 1 GB file to the Mac, both logged correctly
 
 ### v0.2 – Offer files from the Mac and Share Extension

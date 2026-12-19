@@ -1,5 +1,6 @@
 #!/bin/zsh
-# Build, notarize and package shareparty.app for a release tag, and render the Homebrew cask.
+# Build, notarize and package shareparty.app for a release tag, write the Sparkle appcast and render
+# the Homebrew cask (docs/RELEASE.md).
 #
 #   scripts/release-app.sh TAG [TAP_DIR]
 #   scripts/release-app.sh --dry-run [TAP_DIR]   current checkout, no tag checks (to try it out)
@@ -11,11 +12,15 @@
 # Needs: the "Developer ID Application" identity in the keychain search list and notarytool
 # credentials — the keychain profile "shareparty-notary" (xcrun notarytool store-credentials,
 # NOTARY_PROFILE=name for another), or an App Store Connect API key through NOTARY_KEY (path to the
-# AuthKey_….p8), NOTARY_KEY_ID and NOTARY_ISSUER (empty for an individual key). CI uses the API key
-# and scripts/ci-signing.sh. No provisioning profile is required. This script never handles passwords.
+# AuthKey_….p8), NOTARY_KEY_ID and NOTARY_ISSUER (empty for an individual key); the Developer ID
+# provisioning profiles (see scripts/build-app.sh); the Sparkle EdDSA key — in the login keychain
+# under the account "shareparty" (Sparkle's generate_keys put it there) or a file through
+# SPARKLE_KEY_FILE (CI) — and its public half in project.yml (SPARKLE_PUBLIC_KEY). CI uses the API
+# key and scripts/ci-signing.sh. This script never handles passwords.
 #
-# Result: build/shareparty-VERSION.zip (signed, notarized, stapled). Nothing is uploaded, pushed or
-# published; the commands for that are printed at the end.
+# Result: build/shareparty-VERSION.zip (signed, notarized, stapled) and build/appcast.xml (the update
+# feed, signed with the EdDSA key). Nothing is uploaded, pushed or published; the commands for that
+# are printed at the end.
 set -euo pipefail
 
 REPO_DIR="${0:A:h:h}"
@@ -35,7 +40,7 @@ if [[ "${1:-}" == "--dry-run" ]]; then
   TAG="$(git -C "$REPO_DIR" describe --tags --always --dirty)"
 else
   TAG="${1:-}"
-  [[ -n "$TAG" ]] || { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+  [[ -n "$TAG" ]] || { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
   shift
 fi
 TAP_DIR="${1:-}"
@@ -69,6 +74,9 @@ say "build $TAG"
 IDENTITY="Developer ID Application" VERSION="$TAG" "$REPO_DIR/scripts/build-app.sh" >&2
 APP="$REPO_DIR/build/shareparty.app"
 ZIP="$REPO_DIR/build/shareparty-$VERSION.zip"
+SPARKLE_BIN="$REPO_DIR/build/SourcePackages/artifacts/sparkle/Sparkle/bin"
+key=$(/usr/libexec/PlistBuddy -c "Print :SUPublicEDKey" "$APP/Contents/Info.plist" 2>/dev/null || true)
+[[ -n "$key" ]] || die "no SUPublicEDKey: set SPARKLE_PUBLIC_KEY in project.yml (docs/RELEASE.md, 'Sparkle key')"
 
 say "notarize with the $NOTARY_DESC (this takes a minute or two)"
 /bin/rm -f "${ZIP:?}"
@@ -88,6 +96,24 @@ ditto -c -k --keepParent "$APP" "$ZIP"
 spctl -a -t exec "$APP" || die "Gatekeeper does not accept the stapled app"
 sha=$(shasum -a 256 "$ZIP" | cut -d' ' -f1)
 say "$ZIP ($sha)"
+
+# The update feed: one item for this release, its enclosure the zip on the GitHub release, signed
+# with the EdDSA key. The app reads it from releases/latest/download/appcast.xml (SUFeedURL).
+say "appcast"
+FEED_DIR="$REPO_DIR/build/appcast"
+/bin/rm -rf "${FEED_DIR:?}"
+mkdir -p "$FEED_DIR"
+/bin/cp -f "$ZIP" "$FEED_DIR/"
+# shareparty's own key: the keychain account "shareparty" (generate_keys --account shareparty), or a file.
+key_args=(--account shareparty)
+[[ -n "${SPARKLE_KEY_FILE:-}" ]] && key_args=(--ed-key-file "$SPARKLE_KEY_FILE")
+"$SPARKLE_BIN/generate_appcast" "${key_args[@]}" \
+  --download-url-prefix "$homepage/releases/download/$TAG/" \
+  --full-release-notes-url "$homepage/releases/tag/$TAG" \
+  --link "$homepage" --maximum-versions 1 "$FEED_DIR" >&2
+grep -q 'sparkle:edSignature=' "$FEED_DIR/appcast.xml" || die "the appcast has no EdDSA signature"
+/bin/cp -f "$FEED_DIR/appcast.xml" "$REPO_DIR/build/appcast.xml"
+say "build/appcast.xml"
 
 cask=$(sed -e "s#{{HOMEPAGE}}#$homepage#g" -e "s#{{VERSION}}#$VERSION#g" -e "s#{{SHA256}}#$sha#g" \
   "$REPO_DIR/packaging/homebrew/shareparty-cask.rb.tmpl" | sed '1,3d')
@@ -111,8 +137,8 @@ fi
 
 if (( ! DRY )) && [[ -z "${CI:-}" ]]; then
   cat >&2 <<EOF
-release-app: publish (in this order, the cask points at the uploaded zip):
-  gh release create $TAG "$ZIP" --title "shareparty $VERSION" --notes-from-tag   # in $REPO_DIR; or: gh release upload $TAG "$ZIP" --repo $slug
+release-app: publish (in this order: the cask and the appcast point at the uploaded zip):
+  gh release create $TAG "$ZIP" "$REPO_DIR/build/appcast.xml" --title "shareparty $VERSION" --notes-from-tag   # in $REPO_DIR; or: gh release upload $TAG "$ZIP" "$REPO_DIR/build/appcast.xml" --repo $slug
   ${TAP_DIR:+git -C $TAP_DIR push}
 EOF
 fi

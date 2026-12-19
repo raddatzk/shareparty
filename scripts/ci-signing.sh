@@ -1,9 +1,10 @@
 #!/bin/zsh
-# Provide the Developer ID signing material to scripts/release-app.sh on a CI runner
+# Provide the signing material to scripts/release-app.sh on a CI runner
 # (.github/workflows/release.yml). Only for ephemeral runners: it changes the user's keychain
 # search list and refuses to run outside CI.
 #
-#   scripts/ci-signing.sh setup     temporary keychain with the identity and the notary API key
+#   scripts/ci-signing.sh setup     temporary keychain with the identity; the notary API key, the
+#                                   provisioning profiles and the Sparkle key as files
 #   scripts/ci-signing.sh cleanup   delete the keychain and the files again
 #
 # setup reads these variables (GitHub secrets, see docs/RELEASE.md):
@@ -14,9 +15,11 @@
 #   NOTARY_API_ISSUER_ID         the issuer ID (empty for an individual key)
 #   APP_PROFILE_BASE64           base64 of the Developer ID provisioning profile for me.raddatz.shareparty
 #   EXT_PROFILE_BASE64           … and for me.raddatz.shareparty.ShareExtension
-# and appends NOTARY_KEY, NOTARY_KEY_ID, NOTARY_ISSUER, APP_PROFILE and EXT_PROFILE to $GITHUB_ENV for
-# release-app.sh / build-app.sh. The profiles authorize the app's keychain access group (the
-# data-protection keychain) and the App Group. The keychain password is random and never leaves the job.
+#   SPARKLE_PRIVATE_KEY          the Sparkle EdDSA private key (generate_keys -x writes it)
+# and appends NOTARY_KEY, NOTARY_KEY_ID, NOTARY_ISSUER, APP_PROFILE, EXT_PROFILE and SPARKLE_KEY_FILE
+# to $GITHUB_ENV for release-app.sh / build-app.sh. The profiles authorize the app's keychain access
+# group (the data-protection keychain) and the App Group. The keychain password is random and never
+# leaves the job.
 set -euo pipefail
 
 [[ -n "${CI:-}" && -n "${RUNNER_TEMP:-}" ]] || {
@@ -30,7 +33,7 @@ die() { echo "ci-signing: $*" >&2; exit 1; }
 setup() {
   local v
   for v in DEVELOPER_ID_P12_BASE64 DEVELOPER_ID_P12_PASSWORD NOTARY_API_KEY_BASE64 NOTARY_API_KEY_ID \
-           APP_PROFILE_BASE64 EXT_PROFILE_BASE64; do
+           APP_PROFILE_BASE64 EXT_PROFILE_BASE64 SPARKLE_PRIVATE_KEY; do
     [[ -n "${(P)v:-}" ]] || die "secret $v is not set"
   done
   /bin/rm -rf "${WORK:?}"
@@ -74,6 +77,10 @@ setup() {
     security cms -D -i "$file" >/dev/null 2>&1 || die "$var is not a provisioning profile"
   done
 
+  # Sparkle's private key, as generate_appcast --ed-key-file reads it.
+  print -rn -- "$SPARKLE_PRIVATE_KEY" > "$WORK/sparkle.key"
+  chmod 600 "$WORK/sparkle.key"
+
   if [[ -n "${GITHUB_ENV:-}" ]]; then
     {
       echo "NOTARY_KEY=$WORK/AuthKey.p8"
@@ -81,6 +88,7 @@ setup() {
       echo "NOTARY_ISSUER=${NOTARY_API_ISSUER_ID:-}"
       echo "APP_PROFILE=$WORK/app.provisionprofile"
       echo "EXT_PROFILE=$WORK/ext.provisionprofile"
+      echo "SPARKLE_KEY_FILE=$WORK/sparkle.key"
     } >> "$GITHUB_ENV"
   fi
   say "ready: $(security find-identity -v -p codesigning "$KEYCHAIN" | grep -o '"Developer ID Application[^"]*"' | head -1)"
@@ -95,5 +103,5 @@ cleanup() {
 case "${1:-}" in
   setup) setup ;;
   cleanup) cleanup ;;
-  *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

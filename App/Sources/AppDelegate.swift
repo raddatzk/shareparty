@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = Self.editingMenu()
+        _ = Updater.shared // starts Sparkle's daily check (off in debug builds and without a signing key)
         statusItem = StatusItemController(server: server)
         if server.needsSetup {
             statusItem?.showPopover()

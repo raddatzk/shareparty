@@ -10,6 +10,8 @@ cask "shareparty" do
   desc "Menu bar hub to exchange files and text with other devices over a local HTTPS web UI"
   homepage "{{HOMEPAGE}}"
 
+  # The app updates itself with Sparkle; `brew upgrade` leaves it alone unless --greedy.
+  auto_updates true
   # arm64 only, like the release build. The app itself requires macOS 26 (LSMinimumSystemVersion).
   depends_on arch: :arm64
 
@@ -22,6 +24,7 @@ cask "shareparty" do
   # local CA, content key) live in the Keychain, readable only by shareparty, and are not removed here.
   zap trash: [
     "~/Library/Application Support/shareparty",
+    "~/Library/Caches/me.raddatz.shareparty", # Sparkle's downloaded updates
     "~/Library/Group Containers/group.me.raddatz.shareparty",
     "~/Library/Logs/shareparty",
   ]
