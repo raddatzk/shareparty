@@ -22,6 +22,10 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "6.0"
+    # Localization (CONCEPT.md "Languages"): English source, texts in App/Localizable.xcstrings; the
+    # compiler lists every localizable literal (stringsdata), `make strings` checks the catalog.
+    SWIFT_EMIT_LOC_STRINGS: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
     DEVELOPMENT_TEAM: MDQY93XVHF
     CODE_SIGN_STYLE: Automatic
     ENABLE_HARDENED_RUNTIME: YES
@@ -41,6 +45,8 @@ targets:
     sources:
       - path: App/Sources
       - path: Shared
+      # The app's texts, English and their translations (`make strings`).
+      - path: App/Localizable.xcstrings
       - path: App/Resources/Web
         type: folder
         buildPhase: resources
@@ -96,6 +102,7 @@ targets:
     sources:
       - path: ShareExtension
       - path: Shared
+      - path: App/Localizable.xcstrings
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: me.raddatz.shareparty.ShareExtension

@@ -1,6 +1,7 @@
 'use strict';
 
 const $ = (id) => document.getElementById(id);
+const { t } = SPI18n; // the page's texts in the browser's language (i18n.js)
 
 // Content-encryption state (CONCEPT.md "Content encryption"): whether the Mac has it on, and the
 // content key for this tab session once unwrapped. Both off/null when the layer is disabled.
@@ -99,7 +100,7 @@ async function login(event) {
         state.contentKey = await SPCrypto.unwrapContentKey(blob, password);
         await SPCrypto.rememberKey(state.contentKey);
       } catch (e) {
-        error.textContent = 'Logged in, but the encrypted content could not be unlocked.';
+        error.textContent = t('unlockFailed');
         error.hidden = false;
         return;
       }
@@ -107,10 +108,10 @@ async function login(event) {
     $('login-hint').hidden = true;
     route();
   } else if (response.status === 429) {
-    error.textContent = 'Too many attempts. Wait a moment and try again.';
+    error.textContent = t('tooManyAttempts');
     error.hidden = false;
   } else {
-    error.textContent = 'Wrong password.';
+    error.textContent = t('wrongPassword');
     error.hidden = false;
   }
 }
@@ -131,7 +132,7 @@ function formatSize(bytes) {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   let n = bytes, i = 0;
   while (n >= 1024 && i < units.length - 1) { n /= 1024; i += 1; }
-  return ` · ${i === 0 ? n : n.toFixed(1)} ${units[i]}`;
+  return ` · ${i === 0 ? n : n.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${units[i]}`;
 }
 
 // Web links in shared text (CONCEPT.md "Links in shared text"): only http://, https:// and www.,
@@ -179,18 +180,20 @@ function itemView(s) {
   const when = new Date(s.createdAt).toLocaleString();
   const body = s.kind === 'text' ? (s.text ?? '') : (s.title ?? s.kind);
   const size = s.kind !== 'text' ? formatSize(s.size) : '';
+  const kinds = { text: t('kindText'), upload: t('kindUpload'), fileRef: t('kindFileRef') };
+  const kind = kinds[s.kind] ?? s.kind;
   const pre = el('pre');
   if (s.kind === 'text' && !s.revokedAt) appendLinkified(pre, body);
   else pre.textContent = body;
   const children = [
     pre,
-    el('span', { class: 'muted small', text: `${s.kind}${size} · ${when}${s.revokedAt ? ' · withdrawn' : ''}` }),
+    el('span', { class: 'muted small', text: `${kind}${size} · ${when}${s.revokedAt ? ` · ${t('withdrawn')}` : ''}` }),
   ];
   // Copy/Download only while the share is active; Delete always (also clears older withdrawn entries).
   const actions = el('div', { class: 'actions' });
   if (!s.revokedAt) {
     if (s.kind === 'text') {
-      const copyBtn = el('button', { class: 'link', text: 'Copy' });
+      const copyBtn = el('button', { class: 'link', text: t('copy') });
       copyBtn.addEventListener('click', () => copyShare(s.id, body, copyBtn));
       actions.append(copyBtn);
     }
@@ -198,17 +201,17 @@ function itemView(s) {
       if (state.encryption) {
         // Encrypted: the browser must decrypt before saving, so a plain link won't do — stream it
         // through the service worker instead (see secureDownload).
-        const dl = el('button', { class: 'link', text: 'Download' });
+        const dl = el('button', { class: 'link', text: t('download') });
         dl.addEventListener('click', () => secureDownload(s, dl));
         actions.append(dl);
       } else {
-        const dl = el('a', { class: 'link', href: `/api/shares/${s.id}/download`, text: 'Download' });
+        const dl = el('a', { class: 'link', href: `/api/shares/${s.id}/download`, text: t('download') });
         dl.setAttribute('download', '');
         actions.append(dl);
       }
     }
   }
-  const deleteBtn = el('button', { class: 'link danger', text: 'Delete' });
+  const deleteBtn = el('button', { class: 'link danger', text: t('delete') });
   deleteBtn.addEventListener('click', () => deleteShare(s.id));
   actions.append(deleteBtn);
   children.push(actions);
@@ -227,8 +230,8 @@ async function copyShare(id, text, button) {
     document.execCommand('copy');
     area.remove();
   }
-  button.textContent = 'Copied';
-  setTimeout(() => { button.textContent = 'Copy'; }, 1500);
+  button.textContent = t('copied');
+  setTimeout(() => { button.textContent = t('copy'); }, 1500);
   // Record the pickup; ignore failures, the copy already happened.
   fetch(`/api/shares/${id}/copied`, { method: 'POST', headers: { 'Content-Type': 'application/json' } })
     .then(() => refresh());
@@ -251,13 +254,13 @@ async function refresh() {
       for (const share of shares) {
         if (share.kind === 'text' && share.text) {
           try { share.text = await SPCrypto.openText(state.contentKey, share.text); }
-          catch (e) { share.text = '[could not decrypt]'; }
+          catch (e) { share.text = t('cannotDecrypt'); }
         }
       }
     }
     $('log').replaceChildren(...shares.map(itemView));
   } catch (e) {
-    $('log').replaceChildren(el('p', { class: 'muted', text: 'Could not load activity.' }));
+    $('log').replaceChildren(el('p', { class: 'muted', text: t('activityFailed') }));
   }
 }
 
@@ -298,11 +301,11 @@ function upload(file) {
       $('upload').disabled = false;
       if (xhr.status === 401) { route(); resolve(false); return; }
       if (xhr.status === 201) {
-        flashUploadStatus(`Uploaded “${file.name}”`);
+        flashUploadStatus(t('uploaded', { name: file.name }));
         refresh();
         resolve(true);
       } else {
-        error.textContent = xhr.status === 413 ? 'That file is too large.' : 'Upload failed.';
+        error.textContent = xhr.status === 413 ? t('tooLarge') : t('uploadFailed');
         error.hidden = false;
         resolve(false);
       }
@@ -310,7 +313,7 @@ function upload(file) {
     xhr.addEventListener('error', () => {
       prog.hidden = true;
       $('upload').disabled = false;
-      error.textContent = 'Upload failed.';
+      error.textContent = t('uploadFailed');
       error.hidden = false;
       resolve(false);
     });
@@ -384,6 +387,7 @@ function setupDragAndDrop() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  SPI18n.apply(document);
   $('login-form').addEventListener('submit', login);
   $('logout').addEventListener('click', logout);
   $('retry').addEventListener('click', route);
@@ -455,7 +459,7 @@ async function secureUpload(file) {
       response = await fetch('/api/shares/upload', { method: 'POST', headers, body, duplex: 'half' });
     } else {
       if (file.size > BUFFERED_UPLOAD_CAP) {
-        error.textContent = 'This browser can only encrypt uploads up to 200 MB. Use Edge or Chrome for larger files.';
+        error.textContent = t('encryptLimit');
         error.hidden = false;
         prog.hidden = true;
         $('upload').disabled = false;
@@ -469,14 +473,14 @@ async function secureUpload(file) {
     prog.hidden = true;
     $('upload').disabled = false;
     if (response.status === 401) { route(); return false; }
-    if (response.ok) { flashUploadStatus(`Uploaded “${file.name}”`); refresh(); return true; }
-    error.textContent = response.status === 413 ? 'That file is too large.' : 'Upload failed.';
+    if (response.ok) { flashUploadStatus(t('uploaded', { name: file.name })); refresh(); return true; }
+    error.textContent = response.status === 413 ? t('tooLarge') : t('uploadFailed');
     error.hidden = false;
     return false;
   } catch (e) {
     prog.hidden = true;
     $('upload').disabled = false;
-    error.textContent = 'Upload failed.';
+    error.textContent = t('uploadFailed');
     error.hidden = false;
     return false;
   }
@@ -523,7 +527,7 @@ async function secureDownload(share, button) {
   const sw = await ensureServiceWorker();
   if (!sw) {
     const error = $('upload-error');
-    error.textContent = 'This browser can’t stream the encrypted download.';
+    error.textContent = t('cannotStream');
     error.hidden = false;
     return;
   }

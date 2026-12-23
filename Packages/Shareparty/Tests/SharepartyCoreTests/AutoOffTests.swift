@@ -39,13 +39,8 @@ import Testing
         #expect(resumed.offAt == nil)
     }
 
-    @Test func choicesStartWithNeverAndLabelsRead() {
+    @Test func choicesStartWithNever() {
         #expect(AutoOff.choices.first == 0)
         #expect(AutoOff.choices.allSatisfy { $0 >= 0 })
-        #expect(AutoOff.label(minutes: 0) == "Never")
-        #expect(AutoOff.label(minutes: 15) == "After 15 minutes")
-        #expect(AutoOff.label(minutes: 60) == "After 1 hour")
-        #expect(AutoOff.label(minutes: 120) == "After 2 hours")
-        #expect(AutoOff.label(minutes: 90) == "After 90 minutes")
     }
 }

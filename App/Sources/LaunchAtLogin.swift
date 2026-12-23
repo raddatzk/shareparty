@@ -14,6 +14,9 @@ enum LaunchAtLogin {
         SMAppService.mainApp.status == .enabled
     }
 
+    /// macOS waits for the user to allow it in System Settings.
+    static var needsApproval: Bool { SMAppService.mainApp.status == .requiresApproval }
+
     /// Turns launch at login on or off. Throws if the system refuses the change.
     static func setEnabled(_ enabled: Bool) throws {
         let service = SMAppService.mainApp

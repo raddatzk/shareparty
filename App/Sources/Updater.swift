@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Observation
 import os
 import Sparkle
@@ -47,6 +47,8 @@ final class Updater {
     /// Asks Sparkle to look for an update now; it shows its own window with the result.
     func checkForUpdates() {
         guard isAvailable else { return }
+        // Without a window the app isn't active, and Sparkle's window would open behind others.
+        NSApp.activate()
         controller.checkForUpdates(nil)
     }
 

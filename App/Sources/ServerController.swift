@@ -141,6 +141,26 @@ final class ServerController {
         _ = try? openStore()
     }
 
+    #if DEBUG
+    /// Made-up state for RenderSelfTest: no Keychain, no store, no server.
+    init(sample state: State, needsSetup: Bool = false, items: [RecentItem] = [], offAt: Date? = nil,
+         funnel: FunnelState = .off, funnelConfirmed: Bool = true) {
+        credentials = Credentials(store: InMemorySecretStore())
+        contentKeys = ContentKeyStore(store: InMemorySecretStore())
+        self.state = state
+        self.needsSetup = needsSetup
+        self.offAt = offAt
+        self.funnelConfirmed = funnelConfirmed
+        recentItems = items
+        port = 8443
+        autoOffMinutes = 60
+        funnelState = funnel
+        funnelEnabled = funnel != .off
+        addresses = ["https://mac.local:8443/"]
+        fingerprint = Array(repeating: "AB:CD", count: 16).joined(separator: ":")
+    }
+    #endif
+
     /// Opens the store once and keeps it for the app's lifetime (not tied to the server), together
     /// with the task that keeps `recentItems` in step with every store change.
     private func openStore() throws -> Store {
@@ -187,6 +207,31 @@ final class ServerController {
     }
 
     var isRunning: Bool { state == .running }
+
+    /// The line under the name in the popover and at the top of the right-click menu.
+    var statusText: String {
+        if needsSetup { return String(localized: "Set a password to start") }
+        switch state {
+        case .stopped: return String(localized: "Off")
+        case .starting: return String(localized: "Starting…")
+        case .failed: return String(localized: "Error")
+        case .running:
+            let isPublic = funnelURL != nil
+            guard let offAt else {
+                return isPublic ? String(localized: "On · public") : String(localized: "On")
+            }
+            let time = offAt.formatted(date: .omitted, time: .shortened)
+            return isPublic ? String(localized: "On until \(time) · public") : String(localized: "On until \(time)")
+        }
+    }
+
+    /// Why the internet path does not work although it is wanted, or nil.
+    var funnelProblem: String? {
+        switch funnelState {
+        case .unavailable(let reason), .failed(let reason): reason
+        case .off, .waitingForServer, .working, .on: nil
+        }
+    }
 
     func toggle() {
         switch state {
@@ -358,8 +403,8 @@ final class ServerController {
 
         var errorDescription: String? {
             switch self {
-            case .wrongCurrentPassword: "The current password is not correct."
-            case .passwordTooShort: "The new password must be at least 8 characters."
+            case .wrongCurrentPassword: String(localized: "The current password is not correct.")
+            case .passwordTooShort: String(localized: "The new password must be at least 8 characters.")
             }
         }
     }
@@ -453,7 +498,7 @@ final class ServerController {
                 return RecentItem(id: share.id, content: .text(share.text ?? ""), revoked: revoked)
             case .upload, .fileRef:
                 return RecentItem(id: share.id,
-                                  content: .file(name: share.title ?? "file", size: share.size,
+                                  content: .file(name: share.title ?? String(localized: "file"), size: share.size,
                                                  path: Self.localPath(for: share)),
                                   revoked: revoked)
             }
@@ -594,19 +639,19 @@ final class ServerController {
 
     private nonisolated static func applyFunnel(wanted: Bool, serverPort: Int?) async -> FunnelState {
         guard let funnel = TailscaleFunnel.locate() else {
-            return wanted ? .unavailable("Tailscale is not installed.") : .off
+            return wanted ? .unavailable(String(localized: "Tailscale is not installed.")) : .off
         }
         guard wanted, let serverPort else {
             do { try await funnel.disable(); return .off }
-            catch { return .failed("Could not turn Funnel off: \(error.localizedDescription)") }
+            catch { return .failed(String(localized: "Could not turn Funnel off: \(error.localizedDescription)")) }
         }
         switch await funnel.availability() {
         case .notInstalled:
-            return .unavailable("Tailscale is not installed.")
+            return .unavailable(String(localized: "Tailscale is not installed."))
         case .notRunning(let reason):
             return .unavailable(reason)
         case .notPermitted:
-            return .unavailable("This tailnet doesn't allow Funnel for this Mac on port 443. Enable Funnel and HTTPS in the Tailscale admin console.")
+            return .unavailable(String(localized: "This tailnet doesn't allow Funnel for this Mac on port 443. Enable Funnel and HTTPS in the Tailscale admin console."))
         case .available(let url):
             do {
                 try await funnel.enable(port: serverPort)
@@ -670,7 +715,7 @@ final class ServerController {
             "css": "text/css; charset=utf-8",
         ]
         var assets: [String: WebAsset] = [:]
-        for file in ["index.html", "app.js", "style.css", "crypto.js", "sw.js"] {
+        for file in ["index.html", "i18n.js", "app.js", "style.css", "crypto.js", "sw.js"] {
             guard let url = Bundle.main.url(forResource: file, withExtension: nil, subdirectory: "Web") else {
                 throw CocoaError(.fileNoSuchFile)
             }
