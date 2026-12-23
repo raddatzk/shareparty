@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>shareparty</title>
   <link rel="stylesheet" href="/style.css">
+  <script src="/i18n.js" defer></script>
   <script src="/crypto.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
@@ -14,29 +15,29 @@
 
     <!-- Shown while we ask /api/me which state to render. -->
     <section id="loading" class="card" hidden>
-      <p class="muted">Connecting…</p>
+      <p class="muted" data-i18n="connecting">Connecting…</p>
     </section>
 
     <!-- The Mac owner has not set a password yet. -->
     <section id="setup-needed" class="card" hidden>
-      <h2>Not ready yet</h2>
-      <p class="muted">The owner of this Mac still has to set a password in the shareparty menu bar app. Try again once that is done.</p>
-      <div class="row"><button id="retry">Try again</button></div>
+      <h2 data-i18n="notReadyTitle">Not ready yet</h2>
+      <p class="muted" data-i18n="notReady">The owner of this Mac still has to set a password in the shareparty menu bar app. Try again once that is done.</p>
+      <div class="row"><button id="retry" data-i18n="tryAgain">Try again</button></div>
     </section>
 
     <!-- Login. -->
     <section id="login" class="card" hidden>
-      <h2>Log in</h2>
+      <h2 data-i18n="logIn">Log in</h2>
       <form id="login-form">
-        <label>Password
+        <label><span data-i18n="password">Password</span>
           <input id="password" type="password" autocomplete="current-password" required>
         </label>
-        <label>This device's name <span class="muted small">(optional)</span>
-          <input id="device-name" type="text" autocomplete="off" placeholder="e.g. Work laptop">
+        <label><span data-i18n="deviceName">This device’s name</span> <span class="muted small" data-i18n="optional">(optional)</span>
+          <input id="device-name" type="text" autocomplete="off" placeholder="e.g. Work laptop" data-i18n-placeholder="deviceNameExample">
         </label>
-        <p id="login-hint" class="muted small" hidden>Enter your password again to unlock encrypted content.</p>
+        <p id="login-hint" class="muted small" data-i18n="unlockHint" hidden>Enter your password again to unlock encrypted content.</p>
         <p id="login-error" class="error" hidden></p>
-        <div class="row"><button type="submit">Log in</button></div>
+        <div class="row"><button type="submit" data-i18n="logIn">Log in</button></div>
       </form>
     </section>
 
@@ -44,25 +45,25 @@
     <section id="app" hidden>
       <section class="card">
         <div class="head">
-          <h2>Share text</h2>
-          <button id="logout" class="link">Log out</button>
+          <h2 data-i18n="shareText">Share text</h2>
+          <button id="logout" class="link" data-i18n="logOut">Log out</button>
         </div>
-        <textarea id="text" rows="3" placeholder="Some text for the Mac"></textarea>
-        <div class="row"><button id="share">Share</button></div>
+        <textarea id="text" rows="3" placeholder="Some text for the Mac" data-i18n-placeholder="textForMac"></textarea>
+        <div class="row"><button id="share" data-i18n="share">Share</button></div>
       </section>
 
       <section class="card">
-        <h2>Upload a file</h2>
+        <h2 data-i18n="uploadFile">Upload a file</h2>
         <input id="file" type="file">
-        <div class="row"><button id="upload">Upload</button></div>
-        <p class="muted small">or drag files anywhere onto this page</p>
+        <div class="row"><button id="upload" data-i18n="upload">Upload</button></div>
+        <p class="muted small" data-i18n="orDrag">or drag files anywhere onto this page</p>
         <progress id="progress" value="0" max="100" hidden></progress>
         <p id="upload-status" class="ok small" hidden></p>
         <p id="upload-error" class="error" hidden></p>
       </section>
 
       <section class="card">
-        <h2>Activity</h2>
+        <h2 data-i18n="activity">Activity</h2>
         <div id="log" class="list"></div>
       </section>
     </section>

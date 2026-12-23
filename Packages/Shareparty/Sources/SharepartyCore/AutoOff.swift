@@ -21,14 +21,4 @@ public enum AutoOff {
         }
         return (true, deadline(minutes: minutes, from: now))
     }
-
-    /// The Settings label for a choice.
-    public static func label(minutes: Int) -> String {
-        guard minutes > 0 else { return "Never" }
-        if minutes % 60 == 0 {
-            let hours = minutes / 60
-            return hours == 1 ? "After 1 hour" : "After \(hours) hours"
-        }
-        return "After \(minutes) minutes"
-    }
 }

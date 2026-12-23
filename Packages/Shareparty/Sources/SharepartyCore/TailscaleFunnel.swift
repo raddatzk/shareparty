@@ -32,6 +32,8 @@ public struct TailscaleFunnel: Sendable {
         case foreign(String)
     }
 
+    // Messages use the app's string catalog (String(localized:) looks in the main bundle; scripts/strings.py
+    // finds them here). Interpolate only Strings, so that the key gets a %@.
     public struct Failure: Error, LocalizedError, Equatable, Sendable {
         public let message: String
         public init(_ message: String) { self.message = message }
@@ -62,7 +64,7 @@ public struct TailscaleFunnel: Sendable {
     /// Whether Funnel can be used on this node, and the public URL it would have.
     public func availability() async -> Availability {
         guard let result = try? await run(["status", "--json"]), result.status == 0 else {
-            return .notRunning("Tailscale is not responding.")
+            return .notRunning(String(localized: "Tailscale is not responding."))
         }
         return Self.parseAvailability(statusJSON: result.stdout)
     }
@@ -79,7 +81,7 @@ public struct TailscaleFunnel: Sendable {
     public func enable(port: Int) async throws {
         switch try await currentTarget() {
         case .foreign(let what):
-            throw Failure("Port 443 of this Tailscale node already serves \(what). Turn that off first.")
+            throw Failure(String(localized: "Port 443 of this Tailscale node already serves \(what). Turn that off first."))
         case .ours(let current) where current == port:
             return
         case .ours:
@@ -123,16 +125,16 @@ public struct TailscaleFunnel: Sendable {
     /// capabilities, and be allowed to funnel port 443.
     static func parseAvailability(statusJSON: Data) -> Availability {
         guard let root = try? JSONSerialization.jsonObject(with: statusJSON) as? [String: Any] else {
-            return .notRunning("Unexpected answer from Tailscale.")
+            return .notRunning(String(localized: "Unexpected answer from Tailscale."))
         }
         let backend = root["BackendState"] as? String ?? ""
         guard backend == "Running" else {
-            return .notRunning(backend.isEmpty ? "Tailscale is not connected." : "Tailscale is \(backend).")
+            return .notRunning(backend.isEmpty ? String(localized: "Tailscale is not connected.") : String(localized: "Tailscale is \(backend)."))
         }
         guard let me = root["Self"] as? [String: Any],
               let dnsName = (me["DNSName"] as? String)?.trimmingCharacters(in: CharacterSet(charactersIn: ".")),
               !dnsName.isEmpty
-        else { return .notRunning("Tailscale has no name for this Mac yet.") }
+        else { return .notRunning(String(localized: "Tailscale has no name for this Mac yet.")) }
 
         var caps = Set(me["Capabilities"] as? [String] ?? [])
         if let capMap = me["CapMap"] as? [String: Any] { caps.formUnion(capMap.keys) }
@@ -199,8 +201,9 @@ public struct TailscaleFunnel: Sendable {
                 .map { String(decoding: $0, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty }
                 .joined(separator: "\n")
-            if timedOut { return text.isEmpty ? "Tailscale did not answer in time." : "Tailscale did not finish: \(text)" }
-            return text.isEmpty ? "tailscale exited with status \(status)." : text
+            if timedOut { return text.isEmpty ? String(localized: "Tailscale did not answer in time.") : String(localized: "Tailscale did not finish: \(text)") }
+            let code = String(status)
+            return text.isEmpty ? String(localized: "tailscale exited with status \(code).") : text
         }
     }
 

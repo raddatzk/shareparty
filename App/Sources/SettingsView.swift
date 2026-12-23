@@ -1,79 +1,127 @@
 import AppKit
+import ServiceManagement
 import SharepartyCore
 import SwiftUI
 
-/// The Settings window (CONCEPT.md "Settings"): launch at login, updates, the server port and inbox
-/// folder, the CA fingerprint, and changing the login password. Opened from the popover; its own
-/// window so it survives the transient popover closing.
+/// The Settings window (CONCEPT.md "Settings"), in tabs like in the sibling apps. Its own window, so it
+/// survives the transient popover closing.
 struct SettingsView: View {
     let server: ServerController
 
     var body: some View {
-        Form {
-            GeneralSettings(server: server, initialEnabled: LaunchAtLogin.isEnabled)
-            UpdateSettings()
-            ConnectionSettings(server: server,
-                               initialMode: server.portMode,
-                               initialFixedPort: server.fixedPort)
-            InternetSettings(server: server)
-            ContentEncryptionSettings(server: server)
-            PasswordSettings(server: server)
+        TabView {
+            Tab("General", systemImage: "gearshape") { GeneralTab(server: server) }
+            Tab("Connection", systemImage: "network") { ConnectionTab(server: server) }
+            Tab("Security", systemImage: "lock") { SecurityTab(server: server) }
         }
-        .formStyle(.grouped)
-        .frame(width: 460)
-        .frame(minHeight: 460)
+        .frame(minWidth: 520, minHeight: 480)
     }
 }
 
-private struct GeneralSettings: View {
+struct GeneralTab: View {
     let server: ServerController
-    @State private var launchAtLogin: Bool
-    @State private var error: String?
-
-    init(server: ServerController, initialEnabled: Bool) {
-        self.server = server
-        _launchAtLogin = State(initialValue: initialEnabled)
-    }
 
     var body: some View {
-        Section("General") {
-            Toggle("Launch at login", isOn: $launchAtLogin)
-                .onChange(of: launchAtLogin) { _, newValue in
-                    do {
-                        try LaunchAtLogin.setEnabled(newValue)
-                        error = nil
-                    } catch {
-                        self.error = error.localizedDescription
-                        launchAtLogin = LaunchAtLogin.isEnabled // revert to the real state
-                    }
+        Form {
+            LoginSettings()
+            UpdateSettings()
+            AutoOffSettings(server: server)
+        }
+        .formStyle(.grouped)
+    }
+}
+
+struct ConnectionTab: View {
+    let server: ServerController
+
+    var body: some View {
+        Form {
+            ConnectionSettings(server: server, initialMode: server.portMode, initialFixedPort: server.fixedPort)
+            InternetSettings(server: server)
+        }
+        .formStyle(.grouped)
+    }
+}
+
+struct SecurityTab: View {
+    let server: ServerController
+
+    var body: some View {
+        Form {
+            PasswordSettings(server: server)
+            ContentEncryptionSettings(server: server)
+            CertificateSettings(server: server)
+        }
+        .formStyle(.grouped)
+    }
+}
+
+private struct LoginSettings: View {
+    @State private var launchAtLogin = LaunchAtLogin.isEnabled
+    @State private var needsApproval = LaunchAtLogin.needsApproval
+    @State private var error: String?
+
+    var body: some View {
+        Section {
+            Toggle("Open at login", isOn: Binding(get: { launchAtLogin }, set: set))
+            if needsApproval {
+                LabeledContent("Allow shareparty under Login Items to finish.") {
+                    Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
                 }
+            }
             if let error {
                 Text(error).font(.caption).foregroundStyle(.red)
             }
-            // One clock for the server and the internet path (CONCEPT.md "Automatic off").
+        }
+        // It also changes in System Settings.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
+    }
+
+    private func set(_ on: Bool) {
+        do {
+            try LaunchAtLogin.setEnabled(on)
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+        refresh() // the real state, also after a refusal
+    }
+
+    private func refresh() {
+        launchAtLogin = LaunchAtLogin.isEnabled
+        needsApproval = LaunchAtLogin.needsApproval
+    }
+}
+
+/// One clock for the server and the internet path (CONCEPT.md "Automatic off").
+private struct AutoOffSettings: View {
+    let server: ServerController
+
+    var body: some View {
+        Section {
             Picker("Turn shareparty off", selection: Binding(get: { server.autoOffMinutes },
                                                              set: { server.setAutoOff(minutes: $0) })) {
                 ForEach(AutoOff.choices, id: \.self) { choice in
-                    Text(AutoOff.label(minutes: choice)).tag(choice)
+                    Text(Self.label(minutes: choice)).tag(choice)
                 }
             }
-            HStack(alignment: .firstTextBaseline) {
-                Text(autoOffNote)
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if server.offAt != nil {
-                    Spacer()
-                    Button("Reset timer") { server.resetAutoOff() }
-                        .controlSize(.small)
+            if let offAt = server.offAt {
+                LabeledContent("Turns off at \(offAt.formatted(date: .omitted, time: .shortened))") {
+                    Button("Restart Timer") { server.resetAutoOff() }
                 }
             }
+        } header: {
+            Text("Automatic off")
+        } footer: {
+            Text("Counted from turning shareparty on; a notification warns 2 minutes before. Internet access goes off with it and stays off.")
         }
     }
 
-    private var autoOffNote: String {
-        let rule = "Counted from turning shareparty on; a notification warns 2 minutes before. Internet access goes off with it and stays off."
-        guard let offAt = server.offAt else { return rule }
-        return "Turns off at \(offAt.formatted(date: .omitted, time: .shortened)). " + rule
+    static func label(minutes: Int) -> String {
+        guard minutes > 0 else { return String(localized: "Never") }
+        guard minutes % 60 == 0 else { return String(localized: "After \(minutes) minutes") }
+        let hours = minutes / 60
+        return hours == 1 ? String(localized: "After 1 hour") : String(localized: "After \(hours) hours")
     }
 }
 
@@ -83,26 +131,52 @@ private struct UpdateSettings: View {
     @Bindable private var updater = Updater.shared
 
     var body: some View {
-        Section("Updates") {
+        Section {
             Toggle("Check for updates every day", isOn: $updater.checksAutomatically)
                 .disabled(!updater.isAvailable)
-            LabeledContent("shareparty \(AppVersion.label)") {
-                Button("Check now") { updater.checkForUpdates() }
+            LabeledContent {
+                Button("Check Now") { updater.checkForUpdates() }
                     .disabled(!updater.isAvailable || !updater.canCheck)
+            } label: {
+                Link(destination: AppVersion.releaseURL) { Text(verbatim: "shareparty \(AppVersion.label)") }
+                    .help("Open the release on GitHub")
             }
-            Text(LocalizedStringKey(note)) // Markdown, for the `brew upgrade` code span
-                .font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        } header: {
+            Text("Updates")
+        } footer: {
+            if !updater.isAvailable {
+                Text("This build doesn’t update itself: it is a development build.")
+            } else if let last = updater.lastCheck {
+                Text("Last checked \(last.formatted(date: .abbreviated, time: .shortened)). Installed with Homebrew? Updates come here too; `brew upgrade` leaves shareparty alone.")
+            } else {
+                Text("Installed with Homebrew? Updates come here too; `brew upgrade` leaves shareparty alone.")
+            }
         }
     }
+}
 
-    private var note: String {
-        guard updater.isAvailable else {
-            return "This build doesn’t update itself: it is a development build."
+/// The local CA's fingerprint, to compare with what the other device's browser shows.
+private struct CertificateSettings: View {
+    let server: ServerController
+
+    var body: some View {
+        if !server.fingerprint.isEmpty {
+            Section {
+                HStack(spacing: 8) {
+                    Text(server.fingerprint)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                    Spacer()
+                    Button { copyToPasteboard(server.fingerprint) } label: { Image(systemName: "doc.on.doc") }
+                        .buttonStyle(.borderless)
+                        .help("Copy")
+                }
+            } header: {
+                Text("CA fingerprint")
+            } footer: {
+                Text("Compare it with the certificate the browser on the other device warns about.")
+            }
         }
-        let homebrew = "Installed with Homebrew? Updates come here too; `brew upgrade` leaves shareparty alone."
-        guard let last = updater.lastCheck else { return homebrew }
-        return "Last checked \(last.formatted(date: .abbreviated, time: .shortened)). " + homebrew
     }
 }
 
@@ -145,7 +219,7 @@ private struct ConnectionSettings: View {
                 }
             } else {
                 LabeledContent("Current port") {
-                    Text(server.port > 0 ? String(server.port) : "starting…")
+                    Text(server.port > 0 ? String(server.port) : String(localized: "starting…"))
                         .font(.system(.body, design: .monospaced))
                 }
                 Text("The system picks a free port each start, so the URL changes between launches.")
@@ -162,30 +236,15 @@ private struct ConnectionSettings: View {
                 }
             }
 
-            if !server.fingerprint.isEmpty {
-                LabeledContent("CA fingerprint") {
-                    HStack(spacing: 8) {
-                        Text(server.fingerprint)
-                            .font(.system(.caption2, design: .monospaced))
-                            .textSelection(.enabled)
-                            .lineLimit(3)
-                        Button {
-                            copyToPasteboard(server.fingerprint)
-                        } label: { Image(systemName: "doc.on.doc") }
-                            .buttonStyle(.borderless)
-                    }
-                }
-            }
-
             Text("Changing the port or inbox folder restarts the server. Existing files stay where they are and remain downloadable.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
 
     private func applyPort() {
-        guard let port = Int(portText) else { portError = "Enter a number."; return }
+        guard let port = Int(portText) else { portError = String(localized: "Enter a number."); return }
         guard (1024...65535).contains(port) else {
-            portError = "Port must be between 1024 and 65535."
+            portError = String(localized: "Port must be between 1024 and 65535.")
             return
         }
         portError = nil
@@ -198,8 +257,8 @@ private struct ConnectionSettings: View {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
-        panel.prompt = "Choose"
-        panel.message = "Choose a folder for incoming files"
+        panel.prompt = String(localized: "Choose")
+        panel.message = String(localized: "Choose a folder for incoming files")
         if panel.runModal() == .OK, let url = panel.url {
             server.changeInboxDirectory(url)
         }
@@ -220,12 +279,12 @@ private struct InternetSettings: View {
                 set: { newValue in
                     if newValue, !server.funnelConfirmed { confirming = true } else { server.setFunnelEnabled(newValue) }
                 }))
-            Text("Publishes shareparty at a public https://…ts.net address through Tailscale, for devices that can’t reach this Mac directly. Anyone who has the address reaches the login page; everything else needs the password. Turning it on starts the server if needed; it follows the “Turn shareparty off” time above, is off whenever shareparty quits and back on at the next start unless that time has run out.")
+            Text("Publishes shareparty at a public https://…ts.net address through Tailscale, for devices that can’t reach this Mac directly. Anyone who has the address reaches the login page; everything else needs the password. Turning it on starts the server if needed; it follows the automatic off in General, is off whenever shareparty quits and back on at the next start unless that time has run out.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             status
             if server.funnelEnabled, !server.contentEncryptionEnabled {
-                Label("Recommended with the internet path on: also turn on Content encryption below, so a proxy that inspects TLS (a corporate root certificate) sees only ciphertext.", systemImage: "lock.open")
+                Label("Recommended with the internet path on: also turn on content encryption under Security, so a proxy that inspects TLS (a corporate root certificate) sees only ciphertext.", systemImage: "lock.open")
                     .font(.caption)
                     .foregroundStyle(.tint)
                     .fixedSize(horizontal: false, vertical: true)
@@ -288,11 +347,11 @@ private struct ContentEncryptionSettings: View {
 
             if server.contentEncryptionEnabled {
                 LabeledContent("Status") { Text("On").foregroundStyle(.green) }
-                Button("Turn off") { server.disableContentEncryption() }
+                Button("Turn Off") { server.disableContentEncryption() }
             } else {
                 SecureField("Your password, to turn it on", text: $password)
                 HStack {
-                    Button("Turn on", action: enable).disabled(password.isEmpty)
+                    Button("Turn On", action: enable).disabled(password.isEmpty)
                     if let error { Text(error).font(.caption).foregroundStyle(.red) }
                 }
             }
@@ -305,7 +364,7 @@ private struct ContentEncryptionSettings: View {
             password = ""
             error = nil
         } catch {
-            self.error = "That password is not correct."
+            self.error = String(localized: "That password is not correct.")
         }
     }
 }
@@ -327,7 +386,7 @@ private struct PasswordSettings: View {
             SecureField("New password (at least 8 characters)", text: $newPassword)
             SecureField("Repeat new password", text: $confirm)
             HStack {
-                Button("Change password", action: save).disabled(!canSave)
+                Button("Change Password", action: save).disabled(!canSave)
                 if let message {
                     Text(message.text)
                         .font(.caption)
@@ -341,16 +400,11 @@ private struct PasswordSettings: View {
         do {
             try server.changePassword(current: current, new: newPassword)
             current = ""; newPassword = ""; confirm = ""
-            message = ("Password changed.", true)
+            message = (String(localized: "Password changed."), true)
         } catch {
             message = (error.localizedDescription, false)
         }
     }
-}
-
-private func copyToPasteboard(_ string: String) {
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(string, forType: .string)
 }
 
 /// Owns the single Settings window and brings it to the front. The app is an accessory (no Dock icon),
@@ -365,12 +419,13 @@ final class SettingsWindowController {
 
     func show() {
         if window == nil {
-            let hosting = NSHostingController(rootView: SettingsView(server: server))
-            let window = NSWindow(contentViewController: hosting)
-            window.title = "shareparty Settings"
-            window.styleMask = [.titled, .closable, .miniaturizable]
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 560),
+                                  styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            window.title = String(localized: "shareparty Settings")
+            window.contentView = NSHostingView(rootView: SettingsView(server: server))
             window.isReleasedWhenClosed = false
             window.center()
+            window.setFrameAutosaveName("Settings")
             self.window = window
         }
         NSApp.activate(ignoringOtherApps: true)

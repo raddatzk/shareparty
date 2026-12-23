@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 /// Each item is written into a staging folder first and then moved into `outbox/<uuid>` with a single
 /// atomic rename, so the app never sees a half-written item.
 final class ShareViewController: NSViewController {
-    private let label = NSTextField(labelWithString: "Sending to shareparty…")
+    private let label = NSTextField(labelWithString: String(localized: "Sending to shareparty…"))
 
     override func loadView() {
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 96))
@@ -34,13 +34,13 @@ final class ShareViewController: NSViewController {
         let providers = items.flatMap { $0.attachments ?? [] }
 
         guard let outbox = AppGroup.outboxURL, let staging = AppGroup.stagingURL else {
-            return finish(error: "shareparty is not set up for sharing yet.")
+            return finish(error: String(localized: "shareparty is not set up for sharing yet."))
         }
         do {
             try FileManager.default.createDirectory(at: outbox, withIntermediateDirectories: true)
             try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         } catch {
-            return finish(error: "Could not reach the shareparty folder.")
+            return finish(error: String(localized: "Could not reach the shareparty folder."))
         }
 
         var handed = 0
@@ -50,7 +50,7 @@ final class ShareViewController: NSViewController {
         }
 
         if handed == 0 {
-            finish(error: "Nothing could be shared. Try sharing a file.")
+            finish(error: String(localized: "Nothing could be shared. Try sharing a file."))
         } else {
             finish(error: nil)
         }

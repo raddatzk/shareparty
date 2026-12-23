@@ -62,12 +62,23 @@ On the Mac, shareparty lives only in the menu bar. Other devices see a single we
 
 Clicking the icon opens an `NSPopover` with SwiftUI content in the Liquid Glass style (`glassEffect`, `GlassEffectContainer`, system materials instead of custom colors).
 
-- **Header:** Server address (`https://<name>.local:<port>`) with a copy button and QR code, server on/off toggle.
-- **Inbox:** New uploads at the top, draggable out of the popover, plus "Reveal in Finder" and "Open". It stays visible while the server is off (the store is opened at launch, independent of the server), so what was already shared can still be copied, revealed, dragged out or deleted; the address and the share field only show while the server runs.
-- **Text:** A field to share text, a "Share clipboard" button.
-- **Activity log:** Compact list; a Delete button per entry.
-- **Settings:** Separate window with port, inbox folder, password, certificate, launch at login (`SMAppService`).
-- **Footer:** "shareparty" with the running version (`v0.3.8`), linking to its GitHub release (`AppVersion`; a dev build shows "dev" and links to the release list), then Settings… and Quit.
+*Revised (23 Dec 2026):* the popover has the same structure as in the sibling apps tapboard, pilcrow and sshvault. `MenuBarParts.swift` (header, card, tile, footer) is shared with them as a copy and knows nothing about shareparty.
+
+- **Header:** Name, status ("On until 15:30 · public") and the server switch. Before the first password it says so and the setup card takes the place of everything below.
+- **Problems:** A card only when the server could not start, or when internet access is wanted but Tailscale refuses.
+- **Text:** A field to share text, while the server runs.
+- **Inbox:** The latest active shares, draggable out of the popover, with copy, "Reveal in Finder" and Delete; "Show all…" opens the activity window. It stays visible while the server is off (the store is opened at launch, independent of the server), so what was already shared can still be copied, revealed, dragged out or deleted.
+- **Tiles**, while the server runs: *Internet* (the quick switch, once confirmed in Settings), *Copy Address* (a menu with every address, the public URL and the CA fingerprint) and *Restart Timer* (automatic off).
+- **Footer:** Settings and Quit.
+- **Right click** on the icon: a plain menu with the status, On, Internet access, Restart Timer, all shares, Settings, the version, "Check for Updates…" and Quit.
+- **Settings:** A window with the tabs *General* (open at login, updates, automatic off), *Connection* (port, inbox folder, internet access) and *Security* (password, content encryption, CA fingerprint). The version there links to its GitHub release (`AppVersion`; a dev build shows "dev" and links to the release list).
+
+### Languages
+
+English and German (since 23 Dec 2026); English is the source and the fallback. Code, logs, docs and the server's API messages stay English.
+
+- **On the Mac** the app and the Share Extension follow the system language. The texts are in `App/Localizable.xcstrings`; `make strings` takes new ones from the code and fails if a translation is missing. `SharepartyCore` texts (Tailscale messages) are looked up in the app's catalog, too.
+- **In the browser** the page follows the browser's preferred languages (`navigator.languages`, the first supported one wins), independent of the Mac: the other device may belong to someone else. The texts are in `App/Resources/Web/i18n.js`; `index.html` names a key per element, `app.js` calls `t(key)`. The choice is made in the page, without a server round trip or a setting. `WebTranslationTests` checks that every language has every text with the same placeholders and that the page uses only known ones.
 
 ### Sharing from other apps
 

@@ -24,7 +24,7 @@ Requires macOS 26 or later on Apple silicon.
 
 ### Updates
 
-shareparty updates itself with [Sparkle](https://sparkle-project.org): it checks for a new version once a day (Settings → Updates, or the button next to the version in the popover). For that reason `brew upgrade` leaves it alone; to update with Homebrew anyway:
+shareparty updates itself with [Sparkle](https://sparkle-project.org): it checks for a new version once a day (Settings → General, or a right click on the menu bar icon). For that reason `brew upgrade` leaves it alone; to update with Homebrew anyway:
 
 ```bash
 brew upgrade --cask --greedy shareparty
@@ -41,13 +41,15 @@ brew uninstall --cask shareparty
 ## Getting started
 
 1. **Set a password.** shareparty lives in the menu bar. On first start the popover asks for a password; until it is set, the browser only sees "not ready yet".
-2. **Open the address on the other device.** The popover's Connection menu lists every address the Mac is reachable on (its `.local` name and each IP, port 8443 by default); a click copies one. Open it in a browser on the other device, and allow incoming connections if macOS asks.
+2. **Open the address on the other device.** "Copy Address" in the popover lists every address the Mac is reachable on (its `.local` name and each IP, port 8443 by default); a click copies one. Open it in a browser on the other device, and allow incoming connections if macOS asks.
 3. **Accept the certificate once.** The browser warns the first time, because the certificate comes from shareparty's own authority. Compare its fingerprint with the one in Settings, then continue. To get rid of the warning for good, import the authority's certificate into the other device's trusted roots.
 4. **Sign in and share.** Give the device a name at the first sign-in; it appears in the activity log next to everything it shares or picks up.
 
 On the Mac, drop files onto the menu bar icon or use Share → shareparty in any app. The popover shows the latest items with copy, Reveal in Finder and drag-out; "Show all…" opens the whole activity.
 
-**Settings** has Launch at Login, the port (fixed, or automatic when 8443 is taken), the inbox folder, the certificate fingerprint, the password, the automatic off (from 15 minutes to 8 hours or never, 1 hour by default, with a warning two minutes before), the internet address, content encryption and updates.
+The app is in English and German, following the system language; the page follows the language of the browser.
+
+**Settings** has Open at Login, the port (fixed, or automatic when 8443 is taken), the inbox folder, the certificate fingerprint, the password, the automatic off (from 15 minutes to 8 hours or never, 1 hour by default, with a warning two minutes before), the internet address, content encryption and updates.
 
 ### The internet address
 

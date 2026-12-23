@@ -43,7 +43,7 @@ final class ActivityWindowController {
         if window == nil {
             let hosting = NSHostingController(rootView: ActivityView(server: server))
             let window = NSWindow(contentViewController: hosting)
-            window.title = "shareparty Activity"
+            window.title = String(localized: "shareparty Activity")
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             window.isReleasedWhenClosed = false
             window.center()

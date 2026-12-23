@@ -8,23 +8,28 @@ import SwiftUI
 /// it. A `DropView` laid over the button accepts files dropped on the icon and offers them by
 /// reference (CONCEPT.md "Dropping onto the menu bar icon creates a file reference").
 @MainActor
-final class StatusItemController {
+final class StatusItemController: NSObject, NSMenuDelegate {
     private let statusItem: NSStatusItem
     private let popover = NSPopover()
     private let server: ServerController
+    private let menu = NSMenu()
     private lazy var settingsWindow = SettingsWindowController(server: server)
     private lazy var activityWindow = ActivityWindowController(server: server)
 
     init(server: ServerController) {
         self.server = server
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        super.init()
+        menu.delegate = self
 
         if let button = statusItem.button {
             button.image = NSImage(systemSymbolName: "square.and.arrow.up",
                                    accessibilityDescription: "shareparty")
             button.image?.isTemplate = true
-            button.action = #selector(togglePopover)
+            // A left click opens the popover, a right click (or ⌃-click) a plain menu.
+            button.action = #selector(clicked)
             button.target = self
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
 
             let dropView = DropView { [weak server] urls in
                 server?.shareFiles(urls)
@@ -43,8 +48,7 @@ final class StatusItemController {
         let hosting = NSHostingController(
             rootView: PopoverView(server: server,
                                   openSettings: { [weak self] in self?.openSettings() },
-                                  openActivity: { [weak self] in self?.openActivity() },
-                                  checkForUpdates: { [weak self] in self?.checkForUpdates() }))
+                                  openActivity: { [weak self] in self?.openActivity() }))
         // Report the SwiftUI content's size to the popover, so it sizes (and positions) itself to the
         // actual content. Without this the popover works from a stale size: a long inbox clipped its
         // top, a short one left it hanging well below the menu bar icon.
@@ -55,22 +59,66 @@ final class StatusItemController {
     }
 
     /// Closes the transient popover and brings the Settings window to the front.
-    private func openSettings() {
+    @objc func openSettings() {
         popover.performClose(nil)
         settingsWindow.show()
     }
 
     /// Closes the transient popover and brings the full activity window to the front.
-    private func openActivity() {
+    @objc private func openActivity() {
         popover.performClose(nil)
         activityWindow.show()
     }
 
-    /// Closes the transient popover and lets Sparkle check; it shows the result in its own window.
-    private func checkForUpdates() {
-        popover.performClose(nil)
-        Updater.shared.checkForUpdates()
+    // MARK: Right-click menu
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        menu.addItem(info(server.statusText))
+        menu.addItem(.separator())
+        if server.needsSetup {
+            menu.addItem(action(String(localized: "Set a Password…"), #selector(openPopover)))
+        } else {
+            let on = action(String(localized: "On"), #selector(toggleServer))
+            on.state = server.isRunning || server.state == .starting ? .on : .off
+            menu.addItem(on)
+            if server.funnelConfirmed, server.isRunning {
+                let internet = action(String(localized: "Internet access"), #selector(toggleInternet))
+                internet.state = server.funnelEnabled ? .on : .off
+                menu.addItem(internet)
+            }
+            if server.offAt != nil { menu.addItem(action(String(localized: "Restart Timer"), #selector(restartTimer))) }
+        }
+        menu.addItem(.separator())
+        menu.addItem(action(String(localized: "Show All Shares…"), #selector(openActivity)))
+        menu.addItem(action(String(localized: "Settings…"), #selector(openSettings), key: ","))
+        menu.addItem(.separator())
+        menu.addItem(info(String(localized: "Version \(AppVersion.label)")))
+        let update = action(String(localized: "Check for Updates…"), #selector(checkForUpdates))
+        // The menu enables items by their action: no action while Sparkle can't check.
+        if !(Updater.shared.isAvailable && Updater.shared.canCheck) { update.action = nil }
+        menu.addItem(update)
+        menu.addItem(action(String(localized: "Quit shareparty"), #selector(quit), key: "q"))
     }
+
+    private func info(_ title: String) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.isEnabled = false
+        return item
+    }
+
+    private func action(_ title: String, _ selector: Selector, key: String = "") -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: selector, keyEquivalent: key)
+        item.target = self
+        return item
+    }
+
+    @objc private func openPopover() { showPopover() }
+    @objc private func toggleServer() { server.toggle() }
+    @objc private func toggleInternet() { server.setFunnelEnabled(!server.funnelEnabled) }
+    @objc private func restartTimer() { server.resetAutoOff() }
+    @objc private func checkForUpdates() { Updater.shared.checkForUpdates() }
+    @objc private func quit() { NSApp.terminate(nil) }
 
     /// Opens the popover programmatically, e.g. on first launch so the setup card is visible.
     func showPopover() {
@@ -78,9 +126,15 @@ final class StatusItemController {
         open(from: button)
     }
 
-    @objc private func togglePopover() {
+    @objc private func clicked() {
         guard let button = statusItem.button else { return }
-        if popover.isShown {
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
+            popover.performClose(nil)
+            statusItem.menu = menu
+            button.performClick(nil)
+            statusItem.menu = nil
+        } else if popover.isShown {
             popover.performClose(nil)
         } else {
             open(from: button)
@@ -112,10 +166,10 @@ final class StatusItemController {
         if failed {
             let config = NSImage.SymbolConfiguration(paletteColors: [.systemOrange])
             button.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill",
-                                   accessibilityDescription: "shareparty: server error")?
+                                   accessibilityDescription: String(localized: "shareparty: server error"))?
                 .withSymbolConfiguration(config)
             button.image?.isTemplate = false
-            button.toolTip = "shareparty couldn’t start the server — open to fix the port in Settings"
+            button.toolTip = String(localized: "shareparty couldn’t start the server — open to fix the port in Settings")
         } else {
             button.image = NSImage(systemSymbolName: "square.and.arrow.up",
                                    accessibilityDescription: "shareparty")
@@ -123,6 +177,8 @@ final class StatusItemController {
             button.toolTip = nil
         }
 
+        // Greyed out while the server is off (CONCEPT.md "Menu bar icon").
+        button.appearsDisabled = !failed && state != .running
         button.title = unseen > 0 ? " \(unseen)" : ""
         button.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
     }

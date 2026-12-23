@@ -20,7 +20,7 @@ final class AutoOffNotifier: NSObject, UNUserNotificationCenterDelegate {
     override init() {
         super.init()
         center.delegate = self
-        let keepOn = UNNotificationAction(identifier: Self.keepOnAction, title: "Keep on", options: [])
+        let keepOn = UNNotificationAction(identifier: Self.keepOnAction, title: String(localized: "Keep on"), options: [])
         center.setNotificationCategories([
             UNNotificationCategory(identifier: Self.categoryID, actions: [keepOn], intentIdentifiers: []),
         ])
@@ -53,8 +53,8 @@ final class AutoOffNotifier: NSObject, UNUserNotificationCenterDelegate {
             _ = try? await center.requestAuthorization(options: [.alert, .sound])
         }
         let content = UNMutableNotificationContent()
-        content.title = "shareparty turns off in 2 minutes"
-        content.body = "At \(offAt.formatted(date: .omitted, time: .shortened)) the server stops, and internet access with it."
+        content.title = String(localized: "shareparty turns off in 2 minutes")
+        content.body = String(localized: "At \(offAt.formatted(date: .omitted, time: .shortened)) the server stops, and internet access with it.")
         content.categoryIdentifier = Self.categoryID
         content.sound = .default
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, offAt.timeIntervalSinceNow - Self.warningLead),

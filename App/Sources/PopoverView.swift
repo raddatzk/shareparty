@@ -1,34 +1,55 @@
 import SharepartyCore
 import SwiftUI
 
-/// The popover content, in the Liquid Glass style (system materials, not custom colors). Scaffold:
-/// server status, the address with a copy button, the CA fingerprint, a field to share text and the
-/// texts shared so far. The full activity log, inbox and settings follow in the roadmap.
+/// The menu bar popover (CONCEPT.md "Popover"): the server's switch, a field to share text, the latest
+/// shares, and tiles for the internet path, the addresses and the automatic-off timer. The full
+/// activity and the settings have their own windows.
 struct PopoverView: View {
     let server: ServerController
     /// Opens the Settings window (owned by the status-item controller, since the popover is transient).
     var openSettings: () -> Void = {}
     /// Opens the full activity window with every share (the popover only shows the latest few).
     var openActivity: () -> Void = {}
-    /// Closes the popover and lets Sparkle look for an update (its own window shows the result).
-    var checkForUpdates: () -> Void = {}
-    private let updater = Updater.shared
     @State private var draft = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            header
-
-            if !server.needsSetup, server.funnelConfirmed, server.isRunning || server.state == .starting {
-                funnelRow
+        VStack(alignment: .leading, spacing: MenuBarMetrics.spacing) {
+            MenuBarHeader(name: "shareparty", status: server.statusText, isOn: server.isRunning) {
+                Image(systemName: "square.and.arrow.up").font(.title2)
+            } control: {
+                if !server.needsSetup {
+                    Toggle("On", isOn: Binding(get: { server.isRunning || server.state == .starting },
+                                               set: { _ in server.toggle() }))
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                }
             }
 
-            if case .failed(let message) = server.state {
+            if server.needsSetup {
+                MenuBarCard { SetupCard(server: server) }
+            } else {
+                problems
+                if server.isRunning { shareField }
+                inbox
+                if server.isRunning { tiles }
+            }
+
+            MenuBarFooter(settingsLabel: String(localized: "Settings"), quitLabel: String(localized: "Quit shareparty"),
+                          openSettings: openSettings) { EmptyView() }
+        }
+        .padding(MenuBarMetrics.padding)
+        .frame(width: MenuBarMetrics.contentWidth + 2 * MenuBarMetrics.padding)
+    }
+
+    /// A server that could not start, or an internet path that is wanted but does not work.
+    @ViewBuilder private var problems: some View {
+        if case .failed(let message) = server.state {
+            MenuBarCard {
                 VStack(alignment: .leading, spacing: 6) {
                     Label("The server could not start", systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption).foregroundStyle(.orange)
+                        .font(.callout).foregroundStyle(.orange)
                     Text("The port may already be in use. Pick another port — or let the system choose one — in Settings.")
-                        .font(.caption2).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.secondary)
                     Text(message)
                         .font(.caption2).foregroundStyle(.tertiary)
                         .textSelection(.enabled).lineLimit(3)
@@ -36,182 +57,24 @@ struct PopoverView: View {
                         .controlSize(.small)
                 }
             }
-
-            if server.needsSetup {
-                SetupCard(server: server)
-            } else {
-                // Address and sharing only make sense with the server up; what was already shared
-                // stays visible (copy, reveal, drag out, delete) while it is off.
-                if server.isRunning {
-                    connectionBar
-                    shareSection
-                }
-                inboxSection
-            }
-
-            Divider()
-            HStack(spacing: 14) {
-                HStack(spacing: 4) {
-                    Text("shareparty")
-                    Link(AppVersion.label, destination: AppVersion.releaseURL)
-                        .help("Open the release on GitHub")
-                    // Only in builds that update themselves (a release with a Sparkle key).
-                    if updater.isAvailable {
-                        Button {
-                            checkForUpdates()
-                        } label: { Image(systemName: "arrow.down.circle") }
-                            .buttonStyle(.borderless)
-                            .disabled(!updater.canCheck)
-                            .help("Check for updates…")
+        }
+        if server.isRunning, let reason = server.funnelProblem {
+            MenuBarCard {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("No internet access").font(.callout)
+                        Text(reason).font(.caption).foregroundStyle(.secondary).lineLimit(4).help(reason)
+                            .textSelection(.enabled)
                     }
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                Spacer()
-                Button("Settings…") { openSettings() }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
-                Button("Quit") { NSApplication.shared.terminate(nil) }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
-            }
-        }
-        .padding(16)
-        .frame(width: 320)
-    }
-
-    private var header: some View {
-        HStack {
-            Label("shareparty", systemImage: "square.and.arrow.up")
-                .font(.headline)
-            Spacer()
-            if server.isRunning, server.offAt != nil {
-                Button {
-                    server.resetAutoOff()
-                } label: { Image(systemName: "arrow.clockwise") }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
-                    .help("Reset the timer: turn off \(AutoOff.label(minutes: server.autoOffMinutes).lowercased()) from now")
-            }
-            if !server.needsSetup {
-                Toggle(isOn: Binding(get: { server.isRunning || server.state == .starting },
-                                     set: { _ in server.toggle() })) {
-                    Text(statusText).font(.caption).foregroundStyle(.secondary)
-                }
-                .toggleStyle(.switch)
-                .controlSize(.small)
             }
         }
     }
 
-    private var statusText: String {
-        switch server.state {
-        case .stopped: "Off"
-        case .starting: "Starting…"
-        case .running: server.offAt.map { "On until \(clockTime($0))" } ?? "On"
-        case .failed: "Error"
-        }
-    }
-
-    /// Quick switch for the internet path, offered once its exposure was confirmed in Settings and
-    /// only while the server is on (the switch speaks for itself, so "off" gets no detail line). It
-    /// follows the single automatic-off time shown in the header.
-    private var funnelRow: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "globe")
-                .foregroundStyle(server.funnelURL != nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                .frame(width: 16)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Internet access").font(.caption)
-                if server.funnelState != .off {
-                    funnelDetail.font(.caption2).lineLimit(2)
-                }
-            }
-            Spacer(minLength: 4)
-            if let url = server.funnelURL {
-                Button {
-                    copyToPasteboard(url)
-                } label: { Image(systemName: "doc.on.doc") }
-                    .buttonStyle(.borderless)
-                    .help("Copy \(url)")
-            }
-            Toggle("Internet access", isOn: Binding(get: { server.funnelEnabled },
-                                                    set: { server.setFunnelEnabled($0) }))
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-        }
-    }
-
-    @ViewBuilder private var funnelDetail: some View {
-        switch server.funnelState {
-        case .off:
-            EmptyView()
-        case .waitingForServer:
-            Text("Waiting for the server…").foregroundStyle(.secondary)
-        case .working:
-            Text("Talking to Tailscale…").foregroundStyle(.secondary)
-        case .on:
-            // The time is shareparty's single automatic-off time, shown once in the header.
-            Text("Public").foregroundStyle(.secondary)
-        case .unavailable(let reason), .failed(let reason):
-            Text(reason).foregroundStyle(.orange).help(reason)
-        }
-    }
-
-    private func clockTime(_ date: Date) -> String {
-        date.formatted(date: .omitted, time: .shortened)
-    }
-
-    /// The reachable URLs and the CA fingerprint, tucked into a submenu so they don't crowd the main
-    /// popover (they are rarely needed after the first setup). Each address copies on click; the CA
-    /// fingerprint can be copied too, and the full value is also shown in Settings.
-    private var connectionBar: some View {
-        Menu {
-            Section("Open in a browser on another device") {
-                ForEach(server.addresses, id: \.self) { address in
-                    Button {
-                        copyToPasteboard(address)
-                    } label: {
-                        Label(address, systemImage: "doc.on.doc")
-                    }
-                }
-            }
-            if server.contentEncryptionEnabled {
-                Section {
-                    Label("Content encryption on", systemImage: "lock.fill")
-                }
-            }
-            if let url = server.funnelURL {
-                Section("From anywhere (Tailscale Funnel)") {
-                    Button {
-                        copyToPasteboard(url)
-                    } label: {
-                        Label(url, systemImage: "globe")
-                    }
-                }
-            }
-            if !server.fingerprint.isEmpty {
-                Divider()
-                Button {
-                    copyToPasteboard(server.fingerprint)
-                } label: {
-                    Label("Copy CA fingerprint", systemImage: "checkmark.shield")
-                }
-            }
-        } label: {
-            // The globe marks that shareparty is reachable from the internet right now.
-            Label("Connection", systemImage: server.funnelURL == nil ? "network" : "globe")
-        }
-        .menuStyle(.button)
-        .controlSize(.small)
-        .fixedSize()
-    }
-
-    private var shareSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Divider()
-            Text("Share text").font(.caption).foregroundStyle(.secondary)
+    private var shareField: some View {
+        MenuBarCard {
             HStack {
                 TextField("Text for the other devices", text: $draft)
                     .textFieldStyle(.roundedBorder)
@@ -224,27 +87,75 @@ struct PopoverView: View {
 
     /// The recent-shares inbox: only the latest few active shares, to keep the menu bar compact. The
     /// full history (including withdrawn items) lives in the activity window behind "Show all…".
-    @ViewBuilder private var inboxSection: some View {
+    private var inbox: some View {
         let active = server.recentItems.filter { !$0.revoked }
-        if !active.isEmpty {
-            Divider()
-            HStack {
-                Text("Inbox").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Text("Drop files on the menu bar icon to share them")
-                    .font(.caption2).foregroundStyle(.tertiary)
-            }
+        return MenuBarCard {
             VStack(alignment: .leading, spacing: 6) {
+                Text("Inbox").font(.caption).foregroundStyle(.secondary)
                 ForEach(active.prefix(5)) { item in
                     InboxRow(item: item, server: server)
                 }
-            }
-            if active.count > 5 || server.recentItems.count > active.count {
-                Button("Show all…") { openActivity() }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
+                if active.isEmpty {
+                    Text("Drop files on the menu bar icon to share them.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if active.count > 5 || server.recentItems.count > active.count {
+                    Button("Show all…") { openActivity() }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                }
             }
         }
+    }
+
+    private var tiles: some View {
+        HStack(spacing: 8) {
+            // Offered once its exposure was confirmed in Settings (CONCEPT.md "Reachability …").
+            if server.funnelConfirmed {
+                MenuBarTile(title: server.funnelState == .working ? String(localized: "Connecting…") : String(localized: "Internet"),
+                            symbol: "globe", active: server.funnelURL != nil) {
+                    server.setFunnelEnabled(!server.funnelEnabled)
+                }
+                .help(server.funnelEnabled ? "Internet access is on: click to turn it off" : "Make shareparty reachable from the internet")
+                .accessibilityAddTraits(server.funnelEnabled ? .isSelected : [])
+            }
+            addressTile
+            if server.offAt != nil {
+                MenuBarTile(title: String(localized: "Restart Timer"), symbol: "arrow.clockwise") { server.resetAutoOff() }
+                    .help("Restart the automatic-off timer")
+            }
+        }
+    }
+
+    /// The reachable URLs and the CA fingerprint in a menu, so they don't crowd the popover (they are
+    /// rarely needed after the first setup). A click copies.
+    private var addressTile: some View {
+        Menu {
+            Section("Open in a browser on another device") {
+                ForEach(server.addresses, id: \.self) { address in
+                    Button { copyToPasteboard(address) } label: { Label(address, systemImage: "doc.on.doc") }
+                }
+            }
+            if let url = server.funnelURL {
+                Section("From anywhere (Tailscale Funnel)") {
+                    Button { copyToPasteboard(url) } label: { Label(url, systemImage: "globe") }
+                }
+            }
+            if server.contentEncryptionEnabled {
+                Section { Label("Content encryption on", systemImage: "lock.fill") }
+            }
+            if !server.fingerprint.isEmpty {
+                Divider()
+                Button { copyToPasteboard(server.fingerprint) } label: {
+                    Label("Copy CA fingerprint", systemImage: "checkmark.shield")
+                }
+            }
+        } label: {
+            MenuBarTileLabel(title: String(localized: "Copy Address"), symbol: "link")
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
     }
 
     private func send() {
@@ -360,7 +271,7 @@ private extension View {
     }
 }
 
-private func copyToPasteboard(_ string: String) {
+func copyToPasteboard(_ string: String) {
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setString(string, forType: .string)
 }
@@ -405,7 +316,7 @@ private struct SetupCard: View {
             confirm = ""
             error = nil
         } catch {
-            self.error = "Could not save the password: \(error.localizedDescription)"
+            self.error = String(localized: "Could not save the password: \(error.localizedDescription)")
         }
     }
 }

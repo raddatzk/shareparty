@@ -177,7 +177,7 @@ random password and masks that password in the log, and `cleanup` runs with `if:
    staple, the appcast, a GitHub release with `shareparty-0.1.0.dmg`, `shareparty-0.1.0.zip` and `appcast.xml`,
    and a cask commit pushed to the tap. Watch it under the repo's Actions tab.
 4. Verify: `brew update && brew install --cask raddatzk/tap/shareparty`; an older
-   installed copy finds the update with the popover's update button or Settings → Updates →
+   installed copy finds the update with a right click on the menu bar icon or Settings → General →
    Check now.
 
 ### Dry run

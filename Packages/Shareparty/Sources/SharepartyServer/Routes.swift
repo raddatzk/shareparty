@@ -48,7 +48,7 @@ struct Routes: Sendable {
     private func registerPublic(on router: Router<ServerContext>) {
         router.get("/healthz") { _, _ in "ok" }
 
-        for (path, file) in [("/", "index.html"), ("/app.js", "app.js"), ("/style.css", "style.css"),
+        for (path, file) in [("/", "index.html"), ("/i18n.js", "i18n.js"), ("/app.js", "app.js"), ("/style.css", "style.css"),
                              ("/crypto.js", "crypto.js")] {
             router.get(RouterPath(path)) { _, _ -> Response in
                 guard let asset = web.asset(file) else { throw HTTPError(.notFound) }

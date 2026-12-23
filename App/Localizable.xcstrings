@@ -1,0 +1,1326 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "After %lld hours" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nach %lld Stunden"
+          }
+        }
+      }
+    },
+    "After %lld minutes" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nach %lld Minuten"
+          }
+        }
+      }
+    },
+    "After 1 hour" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nach 1 Stunde"
+          }
+        }
+      }
+    },
+    "Allow shareparty under Login Items to finish." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erlaube shareparty noch unter „Anmeldeobjekte“."
+          }
+        }
+      }
+    },
+    "Apply" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anwenden"
+          }
+        }
+      }
+    },
+    "At %@ the server stops, and internet access with it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um %@ stoppt der Server und mit ihm der Internetzugriff."
+          }
+        }
+      }
+    },
+    "Automatic (chosen at start)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatisch (beim Start gewählt)"
+          }
+        }
+      }
+    },
+    "Automatic off" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatisch ausschalten"
+          }
+        }
+      }
+    },
+    "CA fingerprint" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CA-Fingerabdruck"
+          }
+        }
+      }
+    },
+    "Cancel" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abbrechen"
+          }
+        }
+      }
+    },
+    "Change Password" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passwort ändern"
+          }
+        }
+      }
+    },
+    "Change…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ändern …"
+          }
+        }
+      }
+    },
+    "Changing the port or inbox folder restarts the server. Existing files stay where they are and remain downloadable." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Änderst du den Port oder den Eingangsordner, startet der Server neu. Vorhandene Dateien bleiben, wo sie sind, und lassen sich weiter herunterladen."
+          }
+        }
+      }
+    },
+    "Check for updates every day" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Täglich nach Updates suchen"
+          }
+        }
+      }
+    },
+    "Check for Updates…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nach Updates suchen …"
+          }
+        }
+      }
+    },
+    "Check Now" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jetzt suchen"
+          }
+        }
+      }
+    },
+    "Choose" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auswählen"
+          }
+        }
+      }
+    },
+    "Choose a folder for incoming files" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle einen Ordner für eingehende Dateien"
+          }
+        }
+      }
+    },
+    "Compare it with the certificate the browser on the other device warns about." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vergleiche ihn mit dem Zertifikat, vor dem der Browser auf dem anderen Gerät warnt."
+          }
+        }
+      }
+    },
+    "Connecting…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbinde …"
+          }
+        }
+      }
+    },
+    "Connection" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbindung"
+          }
+        }
+      }
+    },
+    "Content encryption" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inhaltsverschlüsselung"
+          }
+        }
+      }
+    },
+    "Content encryption on" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inhaltsverschlüsselung an"
+          }
+        }
+      }
+    },
+    "Copy" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopieren"
+          }
+        }
+      }
+    },
+    "Copy Address" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adresse kopieren"
+          }
+        }
+      }
+    },
+    "Copy CA fingerprint" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CA-Fingerabdruck kopieren"
+          }
+        }
+      }
+    },
+    "Could not reach the shareparty folder." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der shareparty-Ordner ist nicht erreichbar."
+          }
+        }
+      }
+    },
+    "Could not save the password: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Passwort konnte nicht gesichert werden: %@"
+          }
+        }
+      }
+    },
+    "Could not turn Funnel off: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Funnel konnte nicht ausgeschaltet werden: %@"
+          }
+        }
+      }
+    },
+    "Counted from turning shareparty on; a notification warns 2 minutes before. Internet access goes off with it and stays off." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gezählt ab dem Einschalten von shareparty; eine Mitteilung warnt 2 Minuten vorher. Der Internetzugriff geht mit aus und bleibt aus."
+          }
+        }
+      }
+    },
+    "Current password" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktuelles Passwort"
+          }
+        }
+      }
+    },
+    "Current port" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktueller Port"
+          }
+        }
+      }
+    },
+    "Delete" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Löschen"
+          }
+        }
+      }
+    },
+    "Drop files on the menu bar icon to share them." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zieh Dateien auf das Menüleisten-Icon, um sie zu teilen."
+          }
+        }
+      }
+    },
+    "Encrypts shared text and files end to end, so a network that inspects TLS (a corporate proxy with its own certificate) sees only ciphertext. Transport only — files on this Mac stay readable. Downloads can’t resume while this is on, and an encrypted upload from Safari or Firefox is limited to 200 MB." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verschlüsselt geteilte Texte und Dateien Ende-zu-Ende, sodass ein Netzwerk, das TLS mitliest (ein Firmen-Proxy mit eigenem Zertifikat), nur verschlüsselte Daten sieht. Das gilt nur für die Übertragung – Dateien auf diesem Mac bleiben lesbar. Solange es an ist, lassen sich Downloads nicht fortsetzen, und verschlüsselte Uploads aus Safari oder Firefox sind auf 200 MB begrenzt."
+          }
+        }
+      }
+    },
+    "Enter a number." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gib eine Zahl ein."
+          }
+        }
+      }
+    },
+    "Error" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fehler"
+          }
+        }
+      }
+    },
+    "file" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datei"
+          }
+        }
+      }
+    },
+    "Fixed" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fest"
+          }
+        }
+      }
+    },
+    "From anywhere (Tailscale Funnel)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Von überall (Tailscale Funnel)"
+          }
+        }
+      }
+    },
+    "General" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allgemein"
+          }
+        }
+      }
+    },
+    "Inbox" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eingang"
+          }
+        }
+      }
+    },
+    "Inbox folder" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eingangsordner"
+          }
+        }
+      }
+    },
+    "Installed with Homebrew? Updates come here too; `brew upgrade` leaves shareparty alone." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit Homebrew installiert? Updates kommen auch hier; `brew upgrade` lässt shareparty in Ruhe."
+          }
+        }
+      }
+    },
+    "Internet" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Internet"
+          }
+        }
+      }
+    },
+    "Internet access" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Internetzugriff"
+          }
+        }
+      }
+    },
+    "Internet access is on: click to turn it off" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Internetzugriff ist an: Klicken schaltet ihn aus"
+          }
+        }
+      }
+    },
+    "Keep on" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anlassen"
+          }
+        }
+      }
+    },
+    "Last checked %@. Installed with Homebrew? Updates come here too; `brew upgrade` leaves shareparty alone." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zuletzt gesucht: %@. Mit Homebrew installiert? Updates kommen auch hier; `brew upgrade` lässt shareparty in Ruhe."
+          }
+        }
+      }
+    },
+    "Make shareparty reachable from the internet" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "shareparty aus dem Internet erreichbar machen"
+          }
+        }
+      }
+    },
+    "Make shareparty reachable from the internet?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "shareparty aus dem Internet erreichbar machen?"
+          }
+        }
+      }
+    },
+    "Never" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie"
+          }
+        }
+      }
+    },
+    "New password (at least 8 characters)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neues Passwort (mindestens 8 Zeichen)"
+          }
+        }
+      }
+    },
+    "No internet access" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein Internetzugriff"
+          }
+        }
+      }
+    },
+    "No shares yet." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch nichts geteilt."
+          }
+        }
+      }
+    },
+    "Nothing could be shared. Try sharing a file." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts konnte geteilt werden. Versuche es mit einer Datei."
+          }
+        }
+      }
+    },
+    "Off" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus"
+          }
+        }
+      }
+    },
+    "On" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An"
+          }
+        }
+      }
+    },
+    "On until %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An bis %@"
+          }
+        }
+      }
+    },
+    "On until %@ · public" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An bis %@ · öffentlich"
+          }
+        }
+      }
+    },
+    "On · public" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An · öffentlich"
+          }
+        }
+      }
+    },
+    "Open at login" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei der Anmeldung öffnen"
+          }
+        }
+      }
+    },
+    "Open in a browser on another device" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Im Browser auf einem anderen Gerät öffnen"
+          }
+        }
+      }
+    },
+    "Open Login Items…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anmeldeobjekte öffnen …"
+          }
+        }
+      }
+    },
+    "Open Settings…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einstellungen öffnen …"
+          }
+        }
+      }
+    },
+    "Open the release on GitHub" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version auf GitHub öffnen"
+          }
+        }
+      }
+    },
+    "Other devices enter this password in the browser to connect. Keep it only on devices you trust." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Andere Geräte geben dieses Passwort im Browser ein, um sich zu verbinden. Speichere es nur auf Geräten, denen du vertraust."
+          }
+        }
+      }
+    },
+    "Password" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passwort"
+          }
+        }
+      }
+    },
+    "Password (at least 8 characters)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passwort (mindestens 8 Zeichen)"
+          }
+        }
+      }
+    },
+    "Password changed." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passwort geändert."
+          }
+        }
+      }
+    },
+    "Port" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port"
+          }
+        }
+      }
+    },
+    "Port 443 of this Tailscale node already serves %@. Turn that off first." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port 443 dieses Tailscale-Geräts ist schon belegt: %@. Schalte das zuerst aus."
+          }
+        }
+      }
+    },
+    "Port must be between 1024 and 65535." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Port muss zwischen 1024 und 65535 liegen."
+          }
+        }
+      }
+    },
+    "Port number" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Portnummer"
+          }
+        }
+      }
+    },
+    "Public address" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffentliche Adresse"
+          }
+        }
+      }
+    },
+    "Publishes shareparty at a public https://…ts.net address through Tailscale, for devices that can’t reach this Mac directly. Anyone who has the address reaches the login page; everything else needs the password. Turning it on starts the server if needed; it follows the automatic off in General, is off whenever shareparty quits and back on at the next start unless that time has run out." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veröffentlicht shareparty über Tailscale unter einer öffentlichen Adresse (https://…ts.net), für Geräte, die diesen Mac nicht direkt erreichen. Wer die Adresse hat, kommt bis zur Anmeldeseite; alles andere braucht das Passwort. Beim Einschalten startet bei Bedarf der Server. Der Zugriff richtet sich nach dem automatischen Ausschalten unter „Allgemein“, ist aus, sobald shareparty beendet wird, und beim nächsten Start wieder an, falls die Zeit nicht abgelaufen ist."
+          }
+        }
+      }
+    },
+    "Quit shareparty" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "shareparty beenden"
+          }
+        }
+      }
+    },
+    "Reachable from the internet (Tailscale Funnel)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus dem Internet erreichbar (Tailscale Funnel)"
+          }
+        }
+      }
+    },
+    "Recommended with the internet path on: also turn on content encryption under Security, so a proxy that inspects TLS (a corporate root certificate) sees only ciphertext." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei eingeschaltetem Internetzugriff empfohlen: Schalte unter „Sicherheit“ auch die Inhaltsverschlüsselung ein, damit ein Proxy, der TLS mitliest (Stammzertifikat der Firma), nur verschlüsselte Daten sieht."
+          }
+        }
+      }
+    },
+    "Repeat new password" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neues Passwort wiederholen"
+          }
+        }
+      }
+    },
+    "Repeat password" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passwort wiederholen"
+          }
+        }
+      }
+    },
+    "Restart the automatic-off timer" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Zeit bis zum automatischen Ausschalten neu starten"
+          }
+        }
+      }
+    },
+    "Restart Timer" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timer neu starten"
+          }
+        }
+      }
+    },
+    "Reveal in Finder" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Im Finder zeigen"
+          }
+        }
+      }
+    },
+    "Save and start" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sichern und starten"
+          }
+        }
+      }
+    },
+    "Security" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sicherheit"
+          }
+        }
+      }
+    },
+    "Sending to shareparty…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sende an shareparty …"
+          }
+        }
+      }
+    },
+    "Set a password" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passwort festlegen"
+          }
+        }
+      }
+    },
+    "Set a password to start" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lege zuerst ein Passwort fest"
+          }
+        }
+      }
+    },
+    "Set a Password…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passwort festlegen …"
+          }
+        }
+      }
+    },
+    "Settings" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einstellungen"
+          }
+        }
+      }
+    },
+    "Settings…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einstellungen …"
+          }
+        }
+      }
+    },
+    "Share" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teilen"
+          }
+        }
+      }
+    },
+    "shareparty Activity" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "shareparty-Aktivität"
+          }
+        }
+      }
+    },
+    "shareparty couldn’t start the server — open to fix the port in Settings" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "shareparty konnte den Server nicht starten – öffnen, um den Port in den Einstellungen zu ändern"
+          }
+        }
+      }
+    },
+    "shareparty is not set up for sharing yet." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "shareparty ist noch nicht zum Teilen eingerichtet."
+          }
+        }
+      }
+    },
+    "shareparty Settings" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "shareparty-Einstellungen"
+          }
+        }
+      }
+    },
+    "shareparty turns off in 2 minutes" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "shareparty geht in 2 Minuten aus"
+          }
+        }
+      }
+    },
+    "shareparty: server error" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "shareparty: Serverfehler"
+          }
+        }
+      }
+    },
+    "Show All Shares…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles Geteilte anzeigen …"
+          }
+        }
+      }
+    },
+    "Show all…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle anzeigen …"
+          }
+        }
+      }
+    },
+    "starting…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "startet …"
+          }
+        }
+      }
+    },
+    "Starting…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Startet …"
+          }
+        }
+      }
+    },
+    "Status" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status"
+          }
+        }
+      }
+    },
+    "Tailscale did not answer in time." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale hat nicht rechtzeitig geantwortet."
+          }
+        }
+      }
+    },
+    "Tailscale did not finish: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale wurde nicht fertig: %@"
+          }
+        }
+      }
+    },
+    "tailscale exited with status %@." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tailscale wurde mit Status %@ beendet."
+          }
+        }
+      }
+    },
+    "Tailscale Funnel gives this Mac a public address. Anyone on the internet who knows or finds it can open the login page and try passwords; repeated failures are slowed down, up to 5 minutes between tries per address. Tailscale’s servers relay the connection but it stays encrypted all the way to this Mac. Use a strong password." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale Funnel gibt diesem Mac eine öffentliche Adresse. Wer sie im Internet kennt oder findet, kann die Anmeldeseite öffnen und Passwörter probieren; nach Fehlversuchen wird gebremst, auf bis zu 5 Minuten zwischen zwei Versuchen pro Adresse. Die Server von Tailscale leiten die Verbindung weiter, sie bleibt aber bis zu diesem Mac verschlüsselt. Nimm ein starkes Passwort."
+          }
+        }
+      }
+    },
+    "Tailscale has no name for this Mac yet." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale hat noch keinen Namen für diesen Mac."
+          }
+        }
+      }
+    },
+    "Tailscale is %@." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale meldet: %@."
+          }
+        }
+      }
+    },
+    "Tailscale is not connected." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale ist nicht verbunden."
+          }
+        }
+      }
+    },
+    "Tailscale is not installed." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale ist nicht installiert."
+          }
+        }
+      }
+    },
+    "Tailscale is not responding." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale antwortet nicht."
+          }
+        }
+      }
+    },
+    "Talking to Tailscale…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbinde mit Tailscale …"
+          }
+        }
+      }
+    },
+    "Text for the other devices" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text für die anderen Geräte"
+          }
+        }
+      }
+    },
+    "That password is not correct." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Passwort stimmt nicht."
+          }
+        }
+      }
+    },
+    "The current password is not correct." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das aktuelle Passwort stimmt nicht."
+          }
+        }
+      }
+    },
+    "The new password must be at least 8 characters." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das neue Passwort muss mindestens 8 Zeichen lang sein."
+          }
+        }
+      }
+    },
+    "The port may already be in use. Pick another port — or let the system choose one — in Settings." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vielleicht ist der Port schon belegt. Wähle in den Einstellungen einen anderen oder überlass die Wahl dem System."
+          }
+        }
+      }
+    },
+    "The server could not start" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server konnte nicht starten"
+          }
+        }
+      }
+    },
+    "The system picks a free port each start, so the URL changes between launches." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das System wählt bei jedem Start einen freien Port, die Adresse ändert sich also jedes Mal."
+          }
+        }
+      }
+    },
+    "This build doesn’t update itself: it is a development build." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Build aktualisiert sich nicht selbst: Es ist ein Entwicklungs-Build."
+          }
+        }
+      }
+    },
+    "This tailnet doesn't allow Funnel for this Mac on port 443. Enable Funnel and HTTPS in the Tailscale admin console." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Tailnet erlaubt Funnel für diesen Mac auf Port 443 nicht. Schalte Funnel und HTTPS in der Tailscale-Verwaltung ein."
+          }
+        }
+      }
+    },
+    "Turn Off" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausschalten"
+          }
+        }
+      }
+    },
+    "Turn On" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einschalten"
+          }
+        }
+      }
+    },
+    "Turn shareparty off" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "shareparty ausschalten"
+          }
+        }
+      }
+    },
+    "Turns off at %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geht um %@ aus"
+          }
+        }
+      }
+    },
+    "Turns on when the server is running." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geht an, sobald der Server läuft."
+          }
+        }
+      }
+    },
+    "Unexpected answer from Tailscale." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unerwartete Antwort von Tailscale."
+          }
+        }
+      }
+    },
+    "Updates" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updates"
+          }
+        }
+      }
+    },
+    "Version %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %@"
+          }
+        }
+      }
+    },
+    "Your password, to turn it on" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Passwort, zum Einschalten"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

@@ -20,7 +20,7 @@ EXT_ENTITLEMENTS := ShareExtension/ShareExtension.entitlements
 APP_PROFILE ?= profiles/shareparty.provisionprofile
 EXT_PROFILE ?= profiles/ShareExtension.provisionprofile
 
-.PHONY: all generate build sign test test-package run clean
+.PHONY: all generate build strings sign test test-package run clean
 
 all: test build
 
@@ -38,6 +38,11 @@ build: generate
 		-destination 'platform=macOS' \
 		CODE_SIGNING_ALLOWED=NO build
 	@$(MAKE) --no-print-directory sign
+
+# Update App/Localizable.xcstrings from the code and fail if a text has no translation.
+strings: build
+	python3 scripts/strings.py update
+	python3 scripts/strings.py check
 
 # Sign the built app inside-out (Sparkle's helpers and framework via scripts/sign-sparkle.sh, other
 # embedded frameworks, then the Share Extension with its own entitlements, then the app). Developer
